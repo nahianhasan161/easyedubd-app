@@ -31,6 +31,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> with RouteA
   Timer? _loadRetryTimer;
   bool _showLoadRetry = false;
   bool _refreshScheduled = false;
+  RouteObserver<PageRoute<dynamic>>? _routeObserver;
 
   late String selectedYear;
   late String selectedSubject;
@@ -71,13 +72,18 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> with RouteA
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic>) {
+      _routeObserver ??= ref.read(routeObserverProvider);
+      _routeObserver!.subscribe(this, route);
+    }
     _scheduleRefreshIfNeeded();
   }
 
   @override
   void dispose() {
-    final routeObserver = ref.read(routeObserverProvider);
-    routeObserver.unsubscribe(this);
+    // `ref` is unusable in dispose (Riverpod 3), so use the cached observer.
+    _routeObserver?.unsubscribe(this);
     _loadRetryTimer?.cancel();
     _scrollController
       ..removeListener(_onScroll)
@@ -403,9 +409,6 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> with RouteA
 
   @override
   Widget build(BuildContext context) {
-    final routeObserver = ref.read(routeObserverProvider);
-    routeObserver.subscribe(this, ModalRoute.of(context) as PageRoute<dynamic>);
-
     final courseList = ref.watch(courseListProvider(widget.enrolledOnly));
     final isOffline = ref.watch(isOfflineProvider);
 

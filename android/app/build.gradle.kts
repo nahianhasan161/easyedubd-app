@@ -39,7 +39,8 @@ android {
         // PostHog requires Android 6.0 (API 23) or higher. Older devices
         // will see "device not compatible" in the Play Store and the
         // PostHog SDK will refuse to initialize at runtime.
-        minSdk = flutter.minSdkVersion
+        // VdoCipher DRM player needs API 24+.
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -75,4 +76,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Theme.AppCompat for the launch/normal themes (VdoCipher player).
+    implementation("androidx.appcompat:appcompat:1.7.0")
 }

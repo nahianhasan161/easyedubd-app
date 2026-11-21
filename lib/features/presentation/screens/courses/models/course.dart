@@ -16,6 +16,9 @@ class Course {
   final double? price;
   final int? position;
 
+  /// `academic_level.id` (SSC, HSC, NU...). Null until an admin assigns it.
+  final int? levelId;
+
   Course({
     required this.id,
     required this.title,
@@ -30,6 +33,7 @@ class Course {
     this.promotions = const [],
     this.price,
     this.position,
+    this.levelId,
   });
 
   factory Course.fromJson(Map<String, dynamic> json) {
@@ -58,6 +62,9 @@ class Course {
       position: json['position'] == null
           ? null
           : (json['position'] as num).toInt(),
+      levelId: json['level_id'] == null
+          ? null
+          : (json['level_id'] as num).toInt(),
     );
   }
 

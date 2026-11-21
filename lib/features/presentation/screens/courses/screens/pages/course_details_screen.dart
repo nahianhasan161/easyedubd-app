@@ -2,13 +2,15 @@ import 'package:easyedubd_app/core/progress/lesson_progress.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/lesson_player.dart';
 import 'package:easyedubd_app/core/providers/course_provider.dart';
 import 'package:easyedubd_app/core/services/course_access_service.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/providers/bundle_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/course.dart';
 import 'package:easyedubd_app/shared/widgets/App_cached_image.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/drm_lesson_player.dart';
+import 'package:easyedubd_app/features/presentation/screens/payments/checkout_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
 
 class CourseDetailsScreen extends ConsumerWidget {
@@ -134,6 +136,8 @@ class CourseDetailsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 16),
                         _CourseProgressBar(course: course),
+                        if (!hasCourseEnrollment && !course.is_free)
+                          _AvailableInBundles(courseId: course.id),
                       ],
                     ),
                   ),
@@ -193,11 +197,15 @@ class CourseDetailsScreen extends ConsumerWidget {
                               "${chapter.lessons.length} Lessons • $totalMinutes mins",
                             ),
                             children: chapter.lessons.map((lesson) {
-                              final canWatch = accessService.canWatchLesson(
-                                isFree: course.is_free,
-                                hasCourseEnrollment: hasCourseEnrollment,
-                                hasBundleEnrollment: false,
-                              );
+                              final canWatch = lesson.isFreePreview ||
+                                  accessService.canWatchLesson(
+                                    isFree: course.is_free,
+                                    hasCourseEnrollment: hasCourseEnrollment,
+                                    hasBundleEnrollment: false,
+                                  );
+                              final showPreviewTag = lesson.isFreePreview &&
+                                  !course.is_free &&
+                                  !hasCourseEnrollment;
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
@@ -216,12 +224,28 @@ class CourseDetailsScreen extends ConsumerWidget {
                                     ),
                                     subtitle: Row(
                                       children: [
-                                        if (lesson.videoId.isNotEmpty) ...[
+                                        if (lesson.hasVideo) ...[
                                           Text(
                                             "${lesson.duration.inMinutes} min",
                                           ),
                                         ],
-                                        if (canWatch && lesson.videoId.isEmpty) ...[
+                                        if (showPreviewTag) ...[
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'Free preview',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.green.shade700,
+                                            ),
+                                          ),
+                                        ],
+                                        if (lesson.canDownload) ...[
+                                          const SizedBox(width: 8),
+                                          Icon(Icons.download_for_offline_outlined,
+                                              size: 14, color: Colors.grey.shade600),
+                                        ],
+                                        if (canWatch && !lesson.hasVideo) ...[
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 8,
@@ -247,25 +271,25 @@ class CourseDetailsScreen extends ConsumerWidget {
                                       radius: 18,
                                       backgroundColor: !canWatch
                                           ? Colors.red.shade100
-                                          : lesson.videoId.isEmpty
+                                          : !lesson.hasVideo
                                               ? Colors.orange.shade100
                                               : Colors.green.shade100,
                                       child: Icon(
                                         !canWatch
                                             ? Icons.lock_rounded
-                                            : lesson.videoId.isEmpty
+                                            : !lesson.hasVideo
                                                 ? Icons.schedule_rounded
                                                 : Icons.play_arrow_rounded,
                                         color: !canWatch
                                             ? Colors.red
-                                            : lesson.videoId.isEmpty
+                                            : !lesson.hasVideo
                                                 ? Colors.orange
                                                 : Colors.green,
                                       ),
                                     ),
                                     trailing: Icon(
                                       canWatch
-                                          ? lesson.videoId.isEmpty
+                                          ? !lesson.hasVideo
                                               ? Icons.hourglass_empty_rounded
                                               : Icons.arrow_forward_ios_rounded
                                           : Icons.lock_outline_rounded,
@@ -278,33 +302,24 @@ class CourseDetailsScreen extends ConsumerWidget {
                                         return;
                                       }
 
-                                      final previousChapter = index > 0
-                                          ? ChapterNav(
-                                              id: course.chapters[index - 1].id,
-                                              title: course.chapters[index - 1].title,
-                                            )
-                                          : null;
-                                      final nextChapter =
-                                          index < course.chapters.length - 1
-                                              ? ChapterNav(
-                                                  id: course.chapters[index + 1].id,
-                                                  title: course.chapters[index + 1].title,
-                                                )
-                                              : null;
-
-                                      final args = LessonPlayerArgs(
-                                        title: lesson.title,
-                                        courseId: course.id,
-                                        chapterId: chapter.id,
-                                        chapterTitle: chapter.title,
-                                        lessonId: lesson.id,
-                                        lessonsInChapter: chapter.lessons,
-                                        allChapters: course.chapters,
-                                        previousChapter: previousChapter,
-                                        nextChapter: nextChapter,
+                                      final args = LessonPlayerArgs.forLesson(
+                                        course: course,
+                                        chapterIndex: index,
+                                        lesson: lesson,
                                       );
 
-                                      if (lesson.videoId.isEmpty) {
+                                      if (lesson.isDrm) {
+                                        context.push(
+                                          '/drm-lesson',
+                                          extra: DrmLessonArgs(
+                                            lessonId: lesson.id,
+                                            title: lesson.title,
+                                            courseId: course.id,
+                                            courseTitle: course.title,
+                                            allowDownload: lesson.canDownload,
+                                          ),
+                                        );
+                                      } else if (!lesson.hasVideo) {
                                         context.push(
                                           '/lesson',
                                           extra: lesson.title,
@@ -353,19 +368,22 @@ class CourseDetailsScreen extends ConsumerWidget {
                       },
                     );
 
-                    final offerPrice = (course.price! * 0.8)
-                        .toStringAsFixed(0);
-                    final message = Uri.encodeComponent(
-                      'Hello, I want to enroll in ${course.title}. Price: ৳$offerPrice',
+                    // Same price the button shows.
+                    final offerPrice = double.parse(
+                      (course.price! * 0.8).toStringAsFixed(0),
                     );
-                    launchUrl(
-                      Uri.parse(
-                        'https://wa.me/8801628424161?text=$message',
+                    if (!context.mounted) return;
+                    context.push(
+                      '/checkout',
+                      extra: CheckoutArgs(
+                        courseId: course.id,
+                        title: course.title,
+                        amount: offerPrice,
                       ),
                     );
                   },
                   backgroundColor: const Color(0xFFE6A817),
-                  icon: const Icon(Icons.telegram, color: Colors.white),
+                  icon: const Icon(Icons.shopping_cart_checkout, color: Colors.white),
                   label: Text(
                     'Enroll Now ৳${(course.price! * 0.8).toStringAsFixed(0)}',
                     style: const TextStyle(
@@ -378,6 +396,55 @@ class CourseDetailsScreen extends ConsumerWidget {
               : null,
         );
       },
+    );
+  }
+}
+
+/// Bundles that include this course, shown to users who don't own it yet.
+class _AvailableInBundles extends ConsumerWidget {
+  const _AvailableInBundles({required this.courseId});
+
+  final int courseId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bundles = (ref.watch(activeBundlesProvider).value ?? const [])
+        .where((b) => b.courseIds.contains(courseId))
+        .toList();
+    if (bundles.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        children: [
+          for (final bundle in bundles)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              color: Colors.indigo.shade50,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: ListTile(
+                leading: const Icon(
+                  Icons.collections_bookmark_rounded,
+                  color: Colors.indigo,
+                ),
+                title: Text(
+                  'Also in bundle: ${bundle.title}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  bundle.price == null
+                      ? '${bundle.courseIds.length} courses together'
+                      : '${bundle.courseIds.length} courses for '
+                          '৳${bundle.price!.toStringAsFixed(0)}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/bundle/${bundle.id}'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

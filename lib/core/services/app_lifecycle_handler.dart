@@ -1,7 +1,9 @@
+import 'package:easyedubd_app/features/presentation/screens/courses/providers/bundle_provider.dart';
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:easyedubd_app/core/cache/realtime_cache_invalidator.dart';
+import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/core/network/connectivity_provider.dart';
 import 'package:easyedubd_app/core/network/retry.dart';
 import 'package:easyedubd_app/core/services/screen_security_service.dart';
@@ -74,6 +76,8 @@ class _AppLifecycleHandlerState extends ConsumerState<AppLifecycleHandler>
     final isOffline = ref.read(isOfflineProvider);
     if (isOffline) return; // wait until we have connectivity to refresh
     ref.invalidate(enrolledCourseIdsProvider);
+    ref.invalidate(activeBundlesProvider);
+    ref.invalidate(bundleDetailsProvider);
     ref.read(courseListProvider(false).notifier).loadInitial();
     ref.read(courseListProvider(true).notifier).loadInitial();
   }
@@ -95,6 +99,10 @@ class _AppLifecycleHandlerState extends ConsumerState<AppLifecycleHandler>
     // the cache is still valid. Just stay on the current screen.
     final isOffline = ref.read(isOfflineProvider);
     if (isOffline) return;
+
+    // Pick up a raised min_supported_build (force update) and new
+    // payment numbers / flags.
+    ref.invalidate(appConfigProvider);
 
     final result = await ref.read(startupProvider.notifier).recheckOnResume();
     debugPrint("INITIALIZE RESULT: $result");

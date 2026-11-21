@@ -50,6 +50,7 @@ class _EnrollmentRow {
   final int? bundleId;
   final String profileId;
   final String? courseTitle;
+  final String? bundleTitle;
   final String? fullName;
   final String? email;
   final String? phone;
@@ -64,6 +65,7 @@ class _EnrollmentRow {
     this.bundleId,
     required this.profileId,
     this.courseTitle,
+    this.bundleTitle,
     this.fullName,
     this.email,
     this.phone,
@@ -71,6 +73,7 @@ class _EnrollmentRow {
 
   factory _EnrollmentRow.fromJson(Map<String, dynamic> json, [Profile? profile]) {
     final course = json['course'] as Map<String, dynamic>? ?? {};
+    final bundle = json['bundle'] as Map<String, dynamic>? ?? {};
     final profileJson = json['profiles'] as Map<String, dynamic>?;
 
     final embeddedPhone = profileJson?['phone'];
@@ -89,6 +92,7 @@ class _EnrollmentRow {
       bundleId: json['bundle_id'] as int?,
       profileId: json['profile_id'] as String,
       courseTitle: course['title'] as String?,
+      bundleTitle: bundle['title'] as String?,
       fullName: profileJson?['full_name'] as String? ?? profile?.fullName,
       email: profileJson?['email'] as String? ?? profile?.email,
       phone: embeddedPhoneStr ?? profile?.phone,
@@ -146,7 +150,7 @@ class AdminCourseRepository {
     var query = _supabase
         .from('enrollments')
         .select(
-            '*, course!left(title), profiles!enrollments_profile_id_fkey(id, full_name, email, phone)');
+            '*, course!left(title), bundle!left(title), profiles!enrollments_profile_id_fkey(id, full_name, email, phone)');
 
     if (courseId != null) {
       query = query.eq('course_id', courseId);

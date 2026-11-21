@@ -220,17 +220,6 @@ class _MissingProfileOnboardingScreenState
     try {
       final profile = ref.read(currentProfileProvider).value;
 
-      final onBoardingFields = <String>{
-        'fullName',
-        'phone',
-        'currentLevel',
-        'institute',
-        'department',
-        'session',
-        'currentYear',
-        'gender',
-      };
-
       final departmentRaw = _showCustomDepartment
           ? _customDepartmentController.text.trim()
           : values['department'];
@@ -244,7 +233,7 @@ class _MissingProfileOnboardingScreenState
         phone: values['phone']?.trim() ?? profile?.phone,
         currentLevel: values['currentLevel']?.trim() ?? profile?.currentLevel,
         institute: values['institute']?.trim() ?? profile?.institute,
-        department: values['department']?.trim() ?? profile?.department,
+        department: departmentValue ?? profile?.department,
         session: values['session']?.trim() ?? profile?.session,
         currentYear: values['currentYear']?.trim() ?? profile?.currentYear,
         gender: values['gender']?.trim() ?? profile?.gender,

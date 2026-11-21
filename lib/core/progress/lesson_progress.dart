@@ -41,10 +41,13 @@ class LessonProgressRepository {
     if (user == null) throw StateError('Not signed in');
 
     final query = completed
-        ? _supabase.from('lesson_progress').upsert({
-            'profile_id': user.id,
-            'lesson_id': lessonId,
-          })
+        // ON CONFLICT DO NOTHING: lesson_progress has no UPDATE policy, so a
+        // DO UPDATE upsert on an existing row would be rejected by RLS.
+        ? _supabase.from('lesson_progress').upsert(
+            {'profile_id': user.id, 'lesson_id': lessonId},
+            onConflict: 'profile_id,lesson_id',
+            ignoreDuplicates: true,
+          )
         : _supabase
             .from('lesson_progress')
             .delete()

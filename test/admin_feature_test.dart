@@ -172,10 +172,19 @@ void main() {
     // Drawer content not present until opened.
     expect(find.text('User Management'), findsNothing);
 
-    await tester.tap(find.byType(CircleAvatar));
+    // The app-bar avatar (first) opens the drawer.
+    await tester.tap(find.byType(CircleAvatar).first);
     await tester.pumpAndSettle();
 
-    // Drawer opened and shows the admin option.
+    // Drawer opened and shows the admin option (scroll: the drawer is
+    // taller than the test window).
+    await tester.scrollUntilVisible(
+      find.text('User Management'),
+      100,
+      scrollable: find
+          .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+          .first,
+    );
     expect(find.text('User Management'), findsOneWidget);
   });
 
@@ -208,7 +217,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(CircleAvatar));
+    // The app-bar avatar (first) opens the drawer.
+    await tester.tap(find.byType(CircleAvatar).first);
     await tester.pumpAndSettle();
 
     expect(find.text('User Management'), findsNothing);
@@ -251,6 +261,14 @@ void main() {
 
     // Promote User 0
     await tester.tap(buttonInTile('User 0'));
+    await tester.pumpAndSettle();
+    // Confirm in the "Are you sure?" dialog.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(FilledButton),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(fake.updates, contains(const ('u0', 'admin')));
@@ -389,10 +407,12 @@ void main() {
 
     expect(fake.getUserDevicesCallCount, 1);
 
-    await tester
+    // Don't await show(): it only completes once frames are pumped.
+    final refresh = tester
         .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
         .show();
     await tester.pumpAndSettle();
+    await refresh;
 
     expect(fake.getUserDevicesCallCount, 2);
   });

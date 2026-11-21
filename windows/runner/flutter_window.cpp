@@ -1,8 +1,15 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
+#include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
+
+#ifndef WDA_EXCLUDEFROMCAPTURE
+#define WDA_EXCLUDEFROMCAPTURE 0x00000011
+#endif
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +32,27 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  // Keep course content out of screenshots and screen recordings from the
+  // first frame. ScreenSecurityService can toggle it via "setSecure".
+  SetCaptureProtection(true);
+  screen_security_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "easyedubd/screen_security",
+          &flutter::StandardMethodCodec::GetInstance());
+  screen_security_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() != "setSecure") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* enabled = std::get_if<bool>(call.arguments());
+        const bool ok = SetCaptureProtection(enabled == nullptr || *enabled);
+        result->Success(flutter::EncodableValue(ok));
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -39,7 +67,25 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+bool FlutterWindow::SetCaptureProtection(bool enabled) {
+  HWND hwnd = GetHandle();
+  if (!hwnd) {
+    return false;
+  }
+  if (!enabled) {
+    return SetWindowDisplayAffinity(hwnd, WDA_NONE) != FALSE;
+  }
+  // Windows 10 2004+: the window is left out of captures entirely.
+  if (SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)) {
+    return true;
+  }
+  // Older Windows: the window shows up black in captures.
+  return SetWindowDisplayAffinity(hwnd, WDA_MONITOR) != FALSE;
+}
+
 void FlutterWindow::OnDestroy() {
+  // Drop the channel before the engine it is registered with.
+  screen_security_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

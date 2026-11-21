@@ -1,9 +1,20 @@
+import 'package:easyedubd_app/core/providers/supabase_provider.dart';
+import 'package:easyedubd_app/core/security/playback_guard.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/drm_lesson_player.dart';
+import 'package:easyedubd_app/shared/widgets/user_watermark.dart';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:easyedubd_app/shared/widgets/secure_youtube_player.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/lessons.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/chapter.dart';
 import 'package:easyedubd_app/core/progress/lesson_progress.dart';
+import 'package:easyedubd_app/core/progress/watch_history.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/models/course.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class LessonPlayerArgs {
@@ -17,6 +28,9 @@ class LessonPlayerArgs {
   final ChapterNav? previousChapter;
   final ChapterNav? nextChapter;
 
+  /// Where playback starts (resume from "Continue watching").
+  final Duration startAt;
+
   const LessonPlayerArgs({
     required this.title,
     this.courseId,
@@ -27,7 +41,35 @@ class LessonPlayerArgs {
     this.allChapters,
     this.previousChapter,
     this.nextChapter,
+    this.startAt = Duration.zero,
   });
+
+  /// Args for [lesson] in chapter [chapterIndex] of [course], with the
+  /// previous/next chapter links filled in.
+  factory LessonPlayerArgs.forLesson({
+    required Course course,
+    required int chapterIndex,
+    required Lesson lesson,
+    Duration startAt = Duration.zero,
+  }) {
+    final chapters = course.chapters;
+    final chapter = chapters[chapterIndex];
+    ChapterNav? navAt(int i) => i >= 0 && i < chapters.length
+        ? ChapterNav(id: chapters[i].id, title: chapters[i].title)
+        : null;
+    return LessonPlayerArgs(
+      title: lesson.title,
+      courseId: course.id,
+      chapterId: chapter.id,
+      chapterTitle: chapter.title,
+      lessonId: lesson.id,
+      lessonsInChapter: chapter.lessons,
+      allChapters: chapters,
+      previousChapter: navAt(chapterIndex - 1),
+      nextChapter: navAt(chapterIndex + 1),
+      startAt: startAt,
+    );
+  }
 }
 
 class ChapterNav {
@@ -47,6 +89,7 @@ class LessonPlayer extends ConsumerStatefulWidget {
   final List<Chapter>? allChapters;
   final ChapterNav? previousChapter;
   final ChapterNav? nextChapter;
+  final Duration startAt;
 
   const LessonPlayer({
     super.key,
@@ -60,6 +103,7 @@ class LessonPlayer extends ConsumerStatefulWidget {
     this.allChapters,
     this.previousChapter,
     this.nextChapter,
+    this.startAt = Duration.zero,
   });
 
   @override
@@ -67,11 +111,17 @@ class LessonPlayer extends ConsumerStatefulWidget {
 }
 
 class _LessonPlayerState extends ConsumerState<LessonPlayer> {
-  late YoutubePlayerController _controller;
-  bool _isPlayerReady = false;
+  /// Null when the lesson's video id is invalid.
+  SecureYoutubeController? _controller;
   double _currentSpeed = 1.0;
   String? _loadError;
+  bool _fullscreen = false;
   final Map<String, bool> _completedLessons = {};
+
+  static bool get _isMobile =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  bool get _isPlayerReady => _controller?.value.isReady ?? false;
 
   static const List<double> _speedOptions = [
     0.25,
@@ -84,12 +134,51 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
     2.0,
   ];
 
+  // ---- Watch position tracking ("Continue watching") ----
+  // Cached so dispose() can save without touching `ref`.
+  late final WatchHistoryNotifier _watch;
+  // Set explicitly (not read from widget) so values from a newly loaded
+  // video are never written to the previous lesson.
+  String? _trackedLessonId;
+  int? _trackedCourseId;
+  Duration _lastSavedPosition = Duration.zero;
+  DateTime _lastSyncedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  SecurePlayerState? _lastTrackedState;
+
+  /// One device plays at a time (anti account-sharing).
+  /// Null when Supabase isn't available (widget tests).
+  PlaybackGuard? _guard;
+  bool _takenOver = false;
+
   @override
   void initState() {
     super.initState();
+    try {
+      _guard = PlaybackGuard(
+        supabase: ref.read(supabaseProvider),
+        onTakenOver: () {
+          _controller?.pause();
+          if (mounted) setState(() => _takenOver = true);
+        },
+      );
+    } catch (_) {
+      _guard = null;
+    }
+    if (widget.lessonId != null && widget.lessonId!.isNotEmpty) {
+      _guard?.start(lessonId: widget.lessonId!);
+    }
     _loadError = null;
-    _isPlayerReady = false;
-    _initializePlayer(widget.videoId);
+    _watch = ref.read(watchHistoryProvider.notifier);
+    _trackedLessonId = widget.lessonId;
+    _trackedCourseId = widget.courseId;
+    // Opening a lesson the user already started resumes it, wherever it
+    // was opened from.
+    final lessonId = widget.lessonId;
+    final startAt = widget.startAt > Duration.zero || lessonId == null
+        ? widget.startAt
+        : (_watch.entryFor(lessonId)?.resumeAt ?? Duration.zero);
+    _lastSavedPosition = startAt;
+    _initializePlayer(widget.videoId, startAt: startAt);
     _seedCompletedLessons();
   }
 
@@ -105,8 +194,56 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    _guard?.dispose();
+    if (_fullscreen && _isMobile) _restoreSystemUi();
+    final v = _controller?.value;
+    if (v != null) {
+      // Providers can't be modified during dispose, so save just after.
+      final save = _pendingSave(v, sync: true);
+      if (save != null) Future.microtask(save);
+    }
+    _controller?.dispose();
     super.dispose();
+  }
+
+  /// A closure that records [v] for the tracked lesson, or null when
+  /// there's nothing worth saving.
+  Future<void> Function()? _pendingSave(
+    SecurePlayerValue v, {
+    required bool sync,
+  }) {
+    final lessonId = _trackedLessonId;
+    final courseId = _trackedCourseId;
+    if (lessonId == null || lessonId.isEmpty || courseId == null) return null;
+    if (!v.hasPlayed || v.duration <= Duration.zero) return null;
+    final position = v.state == SecurePlayerState.ended ? v.duration : v.position;
+    _lastSavedPosition = position;
+    if (sync) _lastSyncedAt = DateTime.now();
+    final watch = _watch;
+    return () => watch.record(
+          lessonId: lessonId,
+          courseId: courseId,
+          position: position,
+          duration: v.duration,
+          sync: sync,
+        );
+  }
+
+  void _trackProgress(SecurePlayerValue v) {
+    final previous = _lastTrackedState;
+    _lastTrackedState = v.state;
+    final stopped = v.state == SecurePlayerState.paused ||
+        v.state == SecurePlayerState.ended;
+    Future<void> Function()? save;
+    if (stopped && previous != v.state) {
+      save = _pendingSave(v, sync: true);
+    } else if ((v.position - _lastSavedPosition).abs() >=
+        const Duration(seconds: 10)) {
+      final syncDue = DateTime.now().difference(_lastSyncedAt) >=
+          const Duration(seconds: 30);
+      save = _pendingSave(v, sync: syncDue);
+    }
+    if (save != null) save();
   }
 
   @override
@@ -118,28 +255,53 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
     }
   }
 
-  void _initializePlayer(String rawVideoId) {
-    final videoId = YoutubePlayer.convertUrlToId(rawVideoId) ?? rawVideoId;
+  void _initializePlayer(
+    String rawVideoId, {
+    Duration startAt = Duration.zero,
+  }) {
+    final videoId = parseYoutubeVideoId(rawVideoId);
 
-    if (videoId.isEmpty) {
-      setState(() => _loadError = 'Invalid video ID');
+    if (videoId == null) {
+      // Called from initState, so no setState.
+      _loadError = 'This lesson has an invalid video link.';
       return;
     }
 
-    _controller = YoutubePlayerController(
-      initialVideoId: videoId,
-      flags: const YoutubePlayerFlags(autoPlay: true, mute: false),
-    );
+    _controller = SecureYoutubeController(videoId: videoId, startAt: startAt)
+      ..addListener(_onPlayerValue);
+  }
 
-    _controller.addListener(() {
-      if (!mounted) return;
-      final state = _controller.value;
-      if (state.hasError) {
-        setState(() => _loadError = 'Video unavailable or blocked');
-      } else if (state.isPlaying && !_isPlayerReady) {
-        setState(() => _isPlayerReady = true);
-      }
-    });
+  bool _wasReady = false;
+
+  void _onPlayerValue() {
+    final controller = _controller;
+    if (controller != null) _trackProgress(controller.value);
+    // Rebuild only when readiness flips (enables the buttons below the
+    // player); the player widget rebuilds itself for everything else.
+    final ready = _isPlayerReady;
+    if (ready != _wasReady && mounted) {
+      setState(() => _wasReady = ready);
+    }
+  }
+
+  Future<void> _setFullscreen(bool value) async {
+    if (value == _fullscreen) return;
+    setState(() => _fullscreen = value);
+    if (!_isMobile) return;
+    if (value) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      await _restoreSystemUi();
+    }
+  }
+
+  Future<void> _restoreSystemUi() async {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   }
 
   Chapter? _findChapterForLesson(Lesson lesson) {
@@ -152,7 +314,9 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
     return null;
   }
 
-  ({ChapterNav? previous, ChapterNav? next}) _chapterNavFor(Chapter targetChapter) {
+  ({ChapterNav? previous, ChapterNav? next}) _chapterNavFor(
+    Chapter targetChapter,
+  ) {
     if (widget.allChapters == null || widget.allChapters!.isEmpty) {
       return (previous: widget.previousChapter, next: widget.nextChapter);
     }
@@ -180,13 +344,31 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
   }
 
   void _switchToLesson(Lesson lesson) {
-    if (lesson.videoId.isEmpty) {
+    if (lesson.isDrm) {
+      context.replace(
+        '/drm-lesson',
+        extra: DrmLessonArgs(
+          lessonId: lesson.id,
+          title: lesson.title,
+          courseId: widget.courseId ?? 0,
+          allowDownload: lesson.canDownload,
+        ),
+      );
+      return;
+    }
+    if (!lesson.hasVideo) {
       context.push('/lesson', extra: lesson.title);
       return;
     }
 
-    final videoId = YoutubePlayer.convertUrlToId(lesson.videoId) ?? lesson.videoId;
-    if (videoId.isEmpty) return;
+    final videoId = parseYoutubeVideoId(lesson.videoId);
+    final controller = _controller;
+    if (videoId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This lesson has an invalid video link.')),
+      );
+      return;
+    }
 
     final targetChapter = _findChapterForLesson(lesson);
     final chapterId = targetChapter?.id ?? widget.chapterId;
@@ -198,13 +380,25 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
           const Chapter(id: '', title: '', description: '', lessons: []),
     );
 
+    // Save where the user left the current lesson, then track the new one.
+    if (controller != null) _pendingSave(controller.value, sync: true)?.call();
+    final startAt = _watch.entryFor(lesson.id)?.resumeAt ?? Duration.zero;
+    _trackedLessonId = lesson.id;
+    _trackedCourseId = widget.courseId;
+    _lastSavedPosition = startAt;
+    _lastTrackedState = null;
+    _guard?.start(lessonId: lesson.id);
+
     setState(() {
-      _isPlayerReady = false;
       _loadError = null;
+      _currentSpeed = 1.0;
+      // The previous lesson's link was invalid, so there's no player yet.
+      if (controller == null) _initializePlayer(videoId, startAt: startAt);
     });
 
-    _controller.load(videoId, startAt: 0);
-    _controller.play();
+    // context.replace below keeps this State (go_router reuses the page key),
+    // so the same player just loads the next video.
+    controller?.load(videoId, startAt: startAt);
 
     final args = LessonPlayerArgs(
       title: lesson.title,
@@ -216,6 +410,7 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
       allChapters: widget.allChapters,
       previousChapter: nav.previous,
       nextChapter: nav.next,
+      startAt: startAt,
     );
 
     if (mounted) {
@@ -232,7 +427,7 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
     );
 
     final targetLesson = targetChapter.lessons.firstWhere(
-      (l) => l.videoId.isNotEmpty,
+      (l) => l.hasVideo,
       orElse: () => targetChapter.lessons.first,
     );
 
@@ -262,7 +457,7 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
                       ? const Icon(Icons.check, color: Colors.red)
                       : null,
                   onTap: () {
-                    _controller.setPlaybackRate(speed);
+                    _controller?.setPlaybackRate(speed);
                     setState(() => _currentSpeed = speed);
                     Navigator.pop(context);
                   },
@@ -289,7 +484,8 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
       return;
     }
 
-    final current = _completedLessons[lessonId] ??
+    final current =
+        _completedLessons[lessonId] ??
         (ref.read(completedLessonIdsProvider).value?.contains(lessonId) ??
             false);
     final newValue = !current;
@@ -304,7 +500,11 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
         setState(() => _completedLessons[lessonId] = newValue);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(newValue ? 'Lesson marked as complete' : 'Lesson marked as incomplete'),
+            content: Text(
+              newValue
+                  ? 'Lesson marked as complete'
+                  : 'Lesson marked as incomplete',
+            ),
             backgroundColor: Colors.green,
           ),
         );
@@ -330,320 +530,399 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
     // once it arrives (local toggles in _completedLessons win).
     final serverDone =
         ref.watch(completedLessonIdsProvider).value ?? const <String>{};
-    bool isDone(String id) =>
-        _completedLessons[id] ?? serverDone.contains(id);
-    final isCurrentLessonComplete =
-        currentLessonId == null ? false : isDone(currentLessonId);
+    bool isDone(String id) => _completedLessons[id] ?? serverDone.contains(id);
+    final isCurrentLessonComplete = currentLessonId == null
+        ? false
+        : isDone(currentLessonId);
 
-    return PopScope(
-      canPop: true,
-      child: YoutubePlayerBuilder(
-        player: YoutubePlayer(
-          controller: _controller,
-          showVideoProgressIndicator: true,
-          progressIndicatorColor: Colors.red,
-          onReady: () {
-            _controller.play();
-            setState(() => _isPlayerReady = true);
-          },
-        ),
-        builder: (context, player) {
-          return Stack(
-            children: [
-              Scaffold(
-                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-                appBar: AppBar(
-                  backgroundColor: theme.colorScheme.primary,
-                  foregroundColor: theme.colorScheme.onPrimary,
-                  centerTitle: true,
-                  title: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (widget.chapterTitle != null)
-                        Text(
-                          widget.chapterTitle!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onPrimary.withValues(alpha: 0.9),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      Text(
-                        widget.title,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  leading: IconButton(
-                    icon: Icon(Icons.arrow_back, color: theme.colorScheme.onPrimary),
-                    onPressed: () => context.pop(),
+    final controller = _controller;
+    // On phones, turning the device sideways also means fullscreen.
+    final fullscreen =
+        _fullscreen ||
+        (_isMobile &&
+            MediaQuery.orientationOf(context) == Orientation.landscape);
+
+    final Widget playerArea = controller == null
+        ? ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  _loadError ?? 'Video unavailable',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+            ),
+          )
+        : _takenOver
+            ? const ColoredBox(
+                color: Colors.black,
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'Your account started playing on another device, so '
+                      'playback stopped here. One account can play on one '
+                      'device at a time.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white),
+                    ),
                   ),
                 ),
-                body: Column(
+              )
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  SecureYoutubePlayer(
+                    controller: controller,
+                    isFullscreen: fullscreen,
+                    onToggleFullscreen: () => _setFullscreen(!fullscreen),
+                  ),
+                  // Names the viewer, so camera recordings are traceable.
+                  const UserWatermark(),
+                ],
+              );
+
+    return PopScope(
+      // Back leaves fullscreen first instead of closing the lesson.
+      canPop: !_fullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _fullscreen) _setFullscreen(false);
+      },
+      child: Scaffold(
+        backgroundColor: fullscreen
+            ? Colors.black
+            : Theme.of(context).scaffoldBackgroundColor,
+        appBar: fullscreen
+            ? null
+            : AppBar(
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
+                centerTitle: true,
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: player,
-                    ),
-
                     if (widget.chapterTitle != null)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        color: theme.colorScheme.surface,
-                        child: Row(
-                          children: [
-                            Icon(Icons.play_circle_outline, size: 18, color: theme.colorScheme.primary),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Chapter: ${widget.chapterTitle}',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        widget.chapterTitle!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onPrimary.withValues(
+                            alpha: 0.9,
+                          ),
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
-
-                    if (_loadError != null)
-                      Container(
-                        width: double.infinity,
-                        color: Colors.red.shade900,
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.error_outline, color: Colors.white),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _loadError!,
-                                style: const TextStyle(color: Colors.white),
-                              ),
-                            ),
-                          ],
-                        ),
+                    Text(
+                      widget.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onPrimary,
                       ),
-
-                    if (!_isPlayerReady && _loadError == null)
-                      const LinearProgressIndicator(
-                        minHeight: 3,
-                        color: Colors.red,
-                        backgroundColor: Colors.white24,
+                    ),
+                  ],
+                ),
+                leading: IconButton(
+                  icon: Icon(
+                    Icons.arrow_back,
+                    color: theme.colorScheme.onPrimary,
+                  ),
+                  onPressed: () => context.pop(),
+                ),
+              ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            // The player stays the first child in both modes so its
+            // webview isn't recreated when toggling fullscreen.
+            final playerHeight = fullscreen
+                ? constraints.maxHeight
+                : min(
+                    constraints.maxWidth * 9 / 16,
+                    constraints.maxHeight * 0.6,
+                  );
+            return Column(
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  height: playerHeight,
+                  child: playerArea,
+                ),
+                if (!fullscreen) ...[
+                  if (widget.chapterTitle != null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
                       ),
-
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      color: theme.colorScheme.surface,
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              IconButton(
-                                tooltip: 'Pause',
-                                onPressed: _isPlayerReady
-                                    ? () => _controller.pause()
-                                    : null,
-                                icon: const Icon(Icons.pause_rounded),
-                              ),
-                              IconButton(
-                                tooltip: 'Play',
-                                onPressed: _isPlayerReady
-                                    ? () => _controller.play()
-                                    : null,
-                                icon: const Icon(Icons.play_arrow_rounded),
-                              ),
-                            ],
+                          Icon(
+                            Icons.play_circle_outline,
+                            size: 18,
+                            color: theme.colorScheme.primary,
                           ),
-                          TextButton.icon(
-                            onPressed: _toggleComplete,
-                            icon: Icon(
-                              isCurrentLessonComplete
-                                  ? Icons.check_circle
-                                  : Icons.check_circle_outline,
-                              color: isCurrentLessonComplete ? Colors.green : null,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Chapter: ${widget.chapterTitle}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            label: Text(
-                              isCurrentLessonComplete ? 'Completed' : 'Mark as Complete',
-                              style: TextStyle(
-                                color: isCurrentLessonComplete ? Colors.green : null,
-                              ),
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              IconButton(
-                                tooltip: 'Playback Speed',
-                                onPressed: _isPlayerReady ? _showSpeedPicker : null,
-                                icon: Text(
-                                  '${_currentSpeed}x',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Fullscreen',
-                                onPressed: _isPlayerReady
-                                    ? () => _controller.toggleFullScreenMode()
-                                    : null,
-                                icon: const Icon(Icons.fullscreen_rounded),
-                              ),
-                            ],
                           ),
                         ],
                       ),
                     ),
 
-                    if (currentLessonId != null && lessons.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                        child: Text(
-                          'Other lessons in this chapter',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        if (controller != null)
+                          ValueListenableBuilder<SecurePlayerValue>(
+                            valueListenable: controller,
+                            builder: (context, v, _) => IconButton(
+                              tooltip: v.isPlaying ? 'Pause' : 'Play',
+                              onPressed: v.isReady
+                                  ? (v.isPlaying
+                                        ? controller.pause
+                                        : controller.play)
+                                  : null,
+                              icon: Icon(
+                                v.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 48),
+                        TextButton.icon(
+                          onPressed: _toggleComplete,
+                          icon: Icon(
+                            isCurrentLessonComplete
+                                ? Icons.check_circle
+                                : Icons.check_circle_outline,
+                            color: isCurrentLessonComplete
+                                ? Colors.green
+                                : null,
+                          ),
+                          label: Text(
+                            isCurrentLessonComplete
+                                ? 'Completed'
+                                : 'Mark as Complete',
+                            style: TextStyle(
+                              color: isCurrentLessonComplete
+                                  ? Colors.green
+                                  : null,
+                            ),
                           ),
                         ),
+                        Row(
+                          children: [
+                            IconButton(
+                              tooltip: 'Playback Speed',
+                              onPressed: _isPlayerReady
+                                  ? _showSpeedPicker
+                                  : null,
+                              icon: Text(
+                                '${_currentSpeed}x',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Fullscreen',
+                              onPressed: controller == null
+                                  ? null
+                                  : () => _setFullscreen(true),
+                              icon: const Icon(Icons.fullscreen_rounded),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (currentLessonId != null && lessons.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                      child: Text(
+                        'Other lessons in this chapter',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                      Expanded(
-                        child: ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          itemCount: lessons.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 10),
-                          itemBuilder: (context, index) {
-                            final lesson = lessons[index];
-                            final isCurrent = lesson.id == currentLessonId;
-                            final isComplete = isDone(lesson.id);
-                            final effectiveComplete = isCurrent ? isCurrentLessonComplete : isComplete;
-                            return Material(
-                              color: isCurrent
-                                  ? isCurrentLessonComplete
+                    ),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: lessons.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final lesson = lessons[index];
+                          final isCurrent = lesson.id == currentLessonId;
+                          final isComplete = isDone(lesson.id);
+                          final effectiveComplete = isCurrent
+                              ? isCurrentLessonComplete
+                              : isComplete;
+                          return Material(
+                            color: isCurrent
+                                ? isCurrentLessonComplete
                                       ? Colors.green.withValues(alpha: 0.12)
                                       : theme.colorScheme.primaryContainer
-                                  : isComplete
-                                      ? Colors.green.withValues(alpha: 0.08)
-                                      : Colors.grey.shade50,
-                              borderRadius: BorderRadius.circular(14),
-                              child: ListTile(
-                                enabled: !isCurrent,
-                                dense: true,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                leading: CircleAvatar(
-                                  radius: 16,
-                                  backgroundColor: isCurrent
-                                      ? isCurrentLessonComplete
+                                : isComplete
+                                ? Colors.green.withValues(alpha: 0.08)
+                                : Colors.grey.shade50,
+                            borderRadius: BorderRadius.circular(14),
+                            child: ListTile(
+                              enabled: !isCurrent,
+                              dense: true,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              leading: CircleAvatar(
+                                radius: 16,
+                                backgroundColor: isCurrent
+                                    ? isCurrentLessonComplete
                                           ? Colors.green
                                           : theme.colorScheme.primary
-                                      : isComplete
-                                          ? Colors.green
-                                          : Colors.grey.shade200,
-                                  child: Icon(
-                                    effectiveComplete
-                                        ? Icons.check
-                                        : isCurrent
-                                            ? Icons.volume_up
-                                            : Icons.play_arrow,
-                                    size: 16,
-                                    color: (isCurrent || effectiveComplete) ? Colors.white : Colors.black54,
-                                  ),
-                                ),
-                                title: Text(
-                                  lesson.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                                    color: effectiveComplete ? Colors.green : null,
-                                  ),
-                                ),
-                                subtitle: Text('${lesson.duration.inMinutes} min'),
-                                trailing: isCurrent
-                                    ? Icon(Icons.equalizer,
-                                        size: 18, color: isCurrentLessonComplete ? Colors.green : theme.colorScheme.primary)
                                     : isComplete
-                                        ? const Icon(Icons.check_circle, color: Colors.green, size: 18)
-                                        : const Icon(Icons.arrow_forward_ios, size: 16),
-                                onTap: isCurrent ? null : () => _switchToLesson(lesson),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ] else ...[
-                      Expanded(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.title,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.bold,
+                                    ? Colors.green
+                                    : Colors.grey.shade200,
+                                child: Icon(
+                                  effectiveComplete
+                                      ? Icons.check
+                                      : isCurrent
+                                      ? Icons.volume_up
+                                      : Icons.play_arrow,
+                                  size: 16,
+                                  color: (isCurrent || effectiveComplete)
+                                      ? Colors.white
+                                      : Colors.black54,
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'No other lessons available in this chapter.',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: Colors.grey.shade600,
+                              title: Text(
+                                lesson.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: isCurrent
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: effectiveComplete
+                                      ? Colors.green
+                                      : null,
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
+                              subtitle: Text(
+                                '${lesson.duration.inMinutes} min',
+                              ),
+                              trailing: isCurrent
+                                  ? Icon(
+                                      Icons.equalizer,
+                                      size: 18,
+                                      color: isCurrentLessonComplete
+                                          ? Colors.green
+                                          : theme.colorScheme.primary,
+                                    )
+                                  : isComplete
+                                  ? const Icon(
+                                      Icons.check_circle,
+                                      color: Colors.green,
+                                      size: 18,
+                                    )
+                                  : const Icon(
+                                      Icons.arrow_forward_ios,
+                                      size: 16,
+                                    ),
+                              onTap: isCurrent
+                                  ? null
+                                  : () => _switchToLesson(lesson),
+                            ),
+                          );
+                        },
                       ),
-                    ],
-
-                    if (widget.previousChapter != null ||
-                        widget.nextChapter != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                        child: Row(
+                    ),
+                  ] else ...[
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (widget.previousChapter != null)
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _goToChapter(widget.previousChapter!),
-                                  icon: const Icon(Icons.chevron_left),
-                                  label: Text(
-                                    widget.previousChapter!.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
+                            Text(
+                              widget.title,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
                               ),
-                            if (widget.previousChapter != null &&
-                                widget.nextChapter != null)
-                              const SizedBox(width: 12),
-                            if (widget.nextChapter != null)
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _goToChapter(widget.nextChapter!),
-                                  icon: const Icon(Icons.chevron_right),
-                                  label: Text(
-                                    widget.nextChapter!.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'No other lessons available in this chapter.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: Colors.grey.shade600,
                               ),
+                            ),
                           ],
                         ),
                       ),
+                    ),
                   ],
-                ),
-              ),
-            ],
-          );
-        },
+
+                  if (widget.previousChapter != null ||
+                      widget.nextChapter != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                      child: Row(
+                        children: [
+                          if (widget.previousChapter != null)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () =>
+                                    _goToChapter(widget.previousChapter!),
+                                icon: const Icon(Icons.chevron_left),
+                                label: Text(
+                                  widget.previousChapter!.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          if (widget.previousChapter != null &&
+                              widget.nextChapter != null)
+                            const SizedBox(width: 12),
+                          if (widget.nextChapter != null)
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () =>
+                                    _goToChapter(widget.nextChapter!),
+                                icon: const Icon(Icons.chevron_right),
+                                label: Text(
+                                  widget.nextChapter!.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ], // if (!fullscreen)
+              ],
+            );
+          },
+        ),
       ),
     );
   }

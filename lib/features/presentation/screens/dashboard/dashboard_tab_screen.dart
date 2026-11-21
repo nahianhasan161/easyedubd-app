@@ -1,4 +1,10 @@
+import 'package:go_router/go_router.dart';
+import 'package:easyedubd_app/features/presentation/screens/levels/level_courses_screen.dart';
 import 'package:easyedubd_app/core/network/connectivity_provider.dart';
+import 'package:easyedubd_app/core/progress/watch_history.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/providers/bundle_provider.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/widgets/bundle_card.dart';
+import 'package:easyedubd_app/features/presentation/screens/dashboard/widgets/continue_watching_section.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/course.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/course_list/providers/course_list_provider.dart';
@@ -8,11 +14,13 @@ import 'package:easyedubd_app/shared/widgets/course_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The "Dashboard" tab — a quick overview with three horizontal sliders:
-/// 1. My Courses — the user's enrolled courses.
-/// 2. Recommended for you — courses matching the user's currentYear,
+/// The "Dashboard" tab — a quick overview:
+/// 0. Continue watching — lessons the user started (hidden when none).
+/// 1. Recommended for you — courses matching the user's currentYear,
 ///    excluding ones they're already enrolled in.
+/// 2. Course Bundles — active bundles (hidden when none).
 /// 3. All Courses — a preview of the catalog with a "View All" link.
+/// 4. My Courses — the user's enrolled courses.
 ///
 /// All data is read from existing providers (which are cache-first), so
 /// this screen is free to render instantly and costs no extra network on
@@ -50,6 +58,7 @@ class _DashboardTabScreenState extends ConsumerState<DashboardTabScreen> {
     final enrolledIdsAsync = ref.watch(enrolledCourseIdsProvider);
     final profileAsync = ref.watch(currentProfileProvider);
     final isOffline = ref.watch(isOfflineProvider);
+    final bundles = ref.watch(activeBundlesProvider).value ?? const [];
 
     final enrolledIds = enrolledIdsAsync.value ?? <int>{};
     final myCourses = myState.courses;
@@ -86,6 +95,9 @@ class _DashboardTabScreenState extends ConsumerState<DashboardTabScreen> {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           if (isOffline) _OfflineBanner(),
+          const ContinueWatchingSection(),
+          const _QuickActions(),
+          const LevelChipsSection(),
           // 1. Recommended for you (most relevant, year+department aware).
           CourseSlider(
             icon: Icons.auto_awesome_rounded,
@@ -98,6 +110,14 @@ class _DashboardTabScreenState extends ConsumerState<DashboardTabScreen> {
                 'No recommendations yet. Browse the catalog to discover courses.',
           ),
           const SizedBox(height: 16),
+          BundlesSection(
+            bundles: bundles,
+            enrolledCourseIds: enrolledIds,
+            coursePrices: {
+              for (final c in allCourses)
+                c.id: c.is_free ? 0 : (c.price ?? 0),
+            },
+          ),
           // 2. All Courses, with the user's department sorted to the top.
           CourseSlider(
             icon: Icons.menu_book_rounded,
@@ -149,6 +169,8 @@ class _DashboardTabScreenState extends ConsumerState<DashboardTabScreen> {
 
   Future<void> _handleRefresh() async {
     ref.invalidate(enrolledCourseIdsProvider);
+    final watchSync = ref.read(watchHistoryProvider.notifier).refresh();
+    final bundlesSync = refreshBundles(ref);
     // Await the enrollment future so the My Courses slider has the
     // freshest set before it refetches.
     try {
@@ -170,6 +192,7 @@ class _DashboardTabScreenState extends ConsumerState<DashboardTabScreen> {
     await ref
         .read(courseListProvider(true).notifier)
         .loadInitial(forceRefresh: true);
+    await Future.wait([watchSync, bundlesSync]);
   }
 
   /// Builds a prioritized recommendation list for the student.
@@ -344,6 +367,54 @@ class _OfflineBanner extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// Live classes, downloads and payments, one tap from the dashboard.
+class _QuickActions extends StatelessWidget {
+  const _QuickActions();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget action(IconData icon, String label, String route, Color color) {
+      return Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => context.push(route),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: color),
+                ),
+                const SizedBox(height: 6),
+                Text(label,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Row(
+        children: [
+          action(Icons.live_tv, 'Live Class', '/live', Colors.red),
+          action(Icons.download_for_offline, 'Downloads', '/downloads', Colors.deepPurple),
+          action(Icons.receipt_long, 'Payments', '/payments', Colors.teal),
+        ],
       ),
     );
   }

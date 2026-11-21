@@ -1,3 +1,4 @@
+import 'package:easyedubd_app/features/presentation/screens/admin/bundle_management_repository.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/course_repository.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/user_device.dart';
@@ -254,11 +255,6 @@ class _DevicesTab extends ConsumerWidget {
                   Colors.red,
                   'Blocked',
                 ),
-                _ => (
-                  Icons.help_outline,
-                  Colors.grey,
-                  'Unknown',
-                ),
               };
 
               return ListTile(
@@ -354,10 +350,138 @@ class _EnrollmentsTab extends ConsumerWidget {
 
   final String userId;
 
+  Future<void> _showAddMenu(BuildContext context, WidgetRef ref) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.school_rounded),
+              title: const Text('Add to Course'),
+              onTap: () => Navigator.pop(sheetContext, 'course'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.collections_bookmark_rounded),
+              title: const Text('Add to Bundle'),
+              subtitle: const Text('Gives access to every course in the bundle'),
+              onTap: () => Navigator.pop(sheetContext, 'bundle'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    switch (choice) {
+      case 'course':
+        await _showAddCourseDialog(context, ref);
+      case 'bundle':
+        await _showAddBundleDialog(context, ref);
+    }
+  }
+
+  Future<void> _showAddBundleDialog(BuildContext context, WidgetRef ref) async {
+    int? enrollingId;
+    ref.invalidate(adminBundlesProvider);
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add to Bundle'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final bundlesAsync = ref.watch(adminBundlesProvider);
+                return bundlesAsync.when(
+                  loading: () => const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (e, _) => Text('Could not load bundles: $e'),
+                  data: (bundles) {
+                    if (bundles.isEmpty) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Text('No bundles yet. Create one under Admin → Bundles.'),
+                      );
+                    }
+                    return ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: bundles.length,
+                      itemBuilder: (context, index) {
+                        final bundle = bundles[index];
+                        final busy = enrollingId == bundle.id;
+                        return ListTile(
+                          title: Text(bundle.title),
+                          subtitle: Text(
+                            '${bundle.courseIds.length} courses'
+                            '${bundle.isActive ? '' : ' • hidden'}',
+                          ),
+                          trailing: busy
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : null,
+                          enabled: enrollingId == null,
+                          onTap: () async {
+                            setDialogState(() => enrollingId = bundle.id);
+                            try {
+                              await ref
+                                  .read(adminBundleRepositoryProvider)
+                                  .enrollUser(profileId: userId, bundleId: bundle.id);
+                              await refreshStudentCourseCaches(ref);
+                              ref.invalidate(enrollmentsProvider(
+                                EnrollmentsQuery(page: 1, profileId: userId),
+                              ));
+                              if (dialogContext.mounted) {
+                                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                  SnackBar(content: Text('Added to ${bundle.title}')),
+                                );
+                                Navigator.of(dialogContext).pop();
+                              }
+                            } catch (e) {
+                              setDialogState(() => enrollingId = null);
+                              if (dialogContext.mounted) {
+                                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Failed to add: ${e is StateError ? e.message : e}',
+                                    ),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showAddCourseDialog(BuildContext context, WidgetRef ref) async {
     final searchController = TextEditingController();
     final courses = <Course>[];
-    int page = 1;
+    // Lives outside the StatefulBuilder so setDialogState doesn't reset it.
+    int? enrollingId;
     String? searchTerm;
     bool isLoading = false;
 
@@ -366,13 +490,10 @@ class _EnrollmentsTab extends ConsumerWidget {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            int? enrollingId;
-
             Future<void> searchCourses([String? term]) async {
               if (isLoading) return;
               setDialogState(() {
                 isLoading = true;
-                page = 1;
                 courses.clear();
                 searchTerm = term?.trim().isEmpty == true ? null : term?.trim();
               });
@@ -558,9 +679,9 @@ class _EnrollmentsTab extends ConsumerWidget {
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddCourseDialog(context, ref),
+        onPressed: () => _showAddMenu(context, ref),
         icon: const Icon(Icons.add),
-        label: const Text('Add to Course'),
+        label: const Text('Enroll'),
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -611,8 +732,20 @@ class _EnrollmentsTab extends ConsumerWidget {
                 final isActive = enrollment.status == 'active' &&
                     enrollment.expiresAt.isAfter(DateTime.now());
 
+                final isBundle = enrollment.bundleId != null;
                 return ListTile(
-                  title: Text(enrollment.courseTitle ?? 'Course ${enrollment.courseId ?? '?'}'),
+                  leading: Icon(
+                    isBundle
+                        ? Icons.collections_bookmark_rounded
+                        : Icons.school_rounded,
+                    color: isBundle ? Colors.indigo : Colors.deepPurple,
+                  ),
+                  title: Text(
+                    isBundle
+                        ? 'Bundle: ${enrollment.bundleTitle ?? enrollment.bundleId}'
+                        : enrollment.courseTitle ??
+                            'Course ${enrollment.courseId ?? '?'}',
+                  ),
                   subtitle: Text(
                     'Enrolled: ${enrollment.createdAt.toString().split(' ')[0]} · ${isActive ? 'Active' : 'Expired'}',
                   ),

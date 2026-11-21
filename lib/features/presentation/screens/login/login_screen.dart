@@ -249,7 +249,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       controller: _passwordController,
                       obscureText: true,
                       textInputAction: TextInputAction.done,
-                      onFieldSubmitted: isLoading || isOffline ? null : (_) => _signIn(),
+                      onFieldSubmitted: isLoading || isOffline
+                          ? null
+                          : (_) => _signIn(),
                       decoration: const InputDecoration(
                         labelText: 'Password',
                         prefixIcon: Icon(Icons.lock_outline),
@@ -268,9 +270,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     SizedBox(
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: (isLoading || isOffline)
-                            ? null
-                            : _signIn,
+                        onPressed: (isLoading || isOffline) ? null : _signIn,
                         child: isLoading
                             ? const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -298,80 +298,89 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 20),
 
-                    // Divider
-                    Row(
-                      children: [
-                        const Expanded(child: Divider()),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'OR',
-                            style: TextStyle(color: Colors.grey.shade500),
+                    if (AuthController.googleSignInSupported) ...[
+                      // Divider
+                      Row(
+                        children: [
+                          const Expanded(child: Divider()),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'OR',
+                              style: TextStyle(color: Colors.grey.shade500),
+                            ),
+                          ),
+                          const Expanded(child: Divider()),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Google sign-in
+                      SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: (isLoading || isOffline)
+                              ? null
+                              : () async {
+                                  setState(() => _errorMessage = null);
+                                  // Trigger Sign-in
+                                  await ref
+                                      .read(authControllerProvider.notifier)
+                                      .signInWithGoogle();
+                                  if (!mounted) return;
+                                  final gState = ref.read(
+                                    authControllerProvider,
+                                  );
+                                  // Log error to PostHog if it occurs
+                                  if (gState.hasError) {
+                                    await Posthog().capture(
+                                      eventName: 'google_signin_error',
+                                      properties: {
+                                        'error_message': gState.error
+                                            .toString(),
+                                        'timestamp': DateTime.now()
+                                            .toIso8601String(),
+                                      },
+                                    );
+                                    // Show raw error in the dialog for debugging
+                                    await _showErrorDialog(
+                                      "Google Sign-In Failed: ${gState.error.toString()}",
+                                    );
+                                    setState(
+                                      () => _errorMessage = _friendlyError(
+                                        gState.error,
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  // Success: Proceed to initialization
+                                  final status = await ref
+                                      .read(startupProvider.notifier)
+                                      .initialize();
+                                  if (!mounted) return;
+                                  switch (status) {
+                                    case AppStartupState.authenticated:
+                                      context.go('/dashboard');
+                                    case AppStartupState.pendingDevice:
+                                      context.go('/device-pending');
+                                    case AppStartupState.blockedDevice:
+                                      context.go('/device-blocked');
+                                    case AppStartupState.profileIncomplete:
+                                      context.go('/profile-onboarding');
+                                    case AppStartupState.unauthenticated:
+                                    case AppStartupState.loading:
+                                      break;
+                                  }
+                                },
+                          icon: const Icon(Icons.g_mobiledata_rounded),
+                          label: Text(
+                            isLoading
+                                ? 'Signing in...'
+                                : 'Continue with Google',
                           ),
                         ),
-                        const Expanded(child: Divider()),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Google sign-in
-                    SizedBox(
-                      height: 48,
-                      child: OutlinedButton.icon(
-                        onPressed: (isLoading || isOffline)
-                            ? null
-                            : () async {
-                                setState(() => _errorMessage = null);
-                                // Trigger Sign-in
-                                await ref
-                                    .read(authControllerProvider.notifier)
-                                    .signInWithGoogle();
-                                if (!mounted) return;
-                                final gState = ref.read(authControllerProvider);
-                                // Log error to PostHog if it occurs
-                                if (gState.hasError) {
-                                  await Posthog().capture(
-                                    eventName: 'google_signin_error',
-                                    properties: {
-                                      'error_message': gState.error.toString(),
-                                      'timestamp': DateTime.now()
-                                          .toIso8601String(),
-                                    },
-                                  );
-                                  // Show raw error in the dialog for debugging
-                                  await _showErrorDialog(
-                                    "Google Sign-In Failed: ${gState.error.toString()}",
-                                  );
-                                  setState(
-                                    () => _errorMessage = _friendlyError(
-                                      gState.error,
-                                    ),
-                                  );
-                                  return;
-                                }
-                                // Success: Proceed to initialization
-                                final status = await ref
-                                    .read(startupProvider.notifier)
-                                    .initialize();
-                                if (!mounted) return;
-                                switch (status) {
-                                  case AppStartupState.authenticated:
-                                    context.go('/dashboard');
-                                  case AppStartupState.pendingDevice:
-                                    context.go('/device-pending');
-                                  case AppStartupState.blockedDevice:
-                                    context.go('/device-blocked');
-                                  case AppStartupState.profileIncomplete:
-                                    context.go('/profile-onboarding');
-                                  case AppStartupState.unauthenticated:
-                                  case AppStartupState.loading:
-                                    break;
-                                }
-                              },
-                        icon: const Icon(Icons.g_mobiledata_rounded),
-                        label: Text(isLoading ? 'Signing in...' : 'Continue with Google'),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

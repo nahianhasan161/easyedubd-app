@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:screen_protector/screen_protector.dart';
 
 enum ScreenSecurityEventType { screenshot, screenRecord }
@@ -27,7 +28,8 @@ class ScreenSecurityEvent {
 
 /// Centralizes all screen-security measures:
 ///  - blocks screenshots / screen capture
-///  - blocks screen recording (iOS)
+///  - blocks screen recording (iOS; macOS/Windows via the native runner,
+///    which leaves the window out of screenshots and recordings)
 ///  - prevents data leakage by blanking the app in the app switcher /
 ///    when the app is backgrounded (iOS)
 ///
@@ -38,6 +40,21 @@ class ScreenSecurityService {
 
   static bool _enabled = false;
   static bool _observing = false;
+
+  /// Implemented in macos/Runner/MainFlutterWindow.swift and
+  /// windows/runner/flutter_window.cpp. screen_protector has no desktop
+  /// support, so desktop goes through this channel instead.
+  static const MethodChannel _desktopChannel =
+      MethodChannel('easyedubd/screen_security');
+
+  static bool get _isDesktop => Platform.isMacOS || Platform.isWindows;
+
+  static Future<void> _setDesktopSecure(bool enabled) async {
+    final ok = await _desktopChannel.invokeMethod<bool>('setSecure', enabled);
+    if (ok == false) {
+      throw StateError('Window capture protection was refused by the OS');
+    }
+  }
 
   static final StreamController<ScreenSecurityEvent> _eventController =
       StreamController<ScreenSecurityEvent>.broadcast();
@@ -51,6 +68,11 @@ class ScreenSecurityService {
   /// Safe to call multiple times; it is idempotent.
   static Future<void> enable() async {
     try {
+      if (_isDesktop) {
+        await _setDesktopSecure(true);
+        _enabled = true;
+        return;
+      }
       await ScreenProtector.preventScreenshotOn();
       if (Platform.isIOS) {
         // Hide sensitive content in the app switcher / when backgrounded.
@@ -66,6 +88,11 @@ class ScreenSecurityService {
   /// Disable protection (used by the diagnostic screen for comparison testing).
   static Future<void> disable() async {
     try {
+      if (_isDesktop) {
+        await _setDesktopSecure(false);
+        _enabled = false;
+        return;
+      }
       await ScreenProtector.preventScreenshotOff();
       if (Platform.isIOS) {
         await ScreenProtector.protectDataLeakageWithColorOff();

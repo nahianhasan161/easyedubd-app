@@ -5,6 +5,7 @@ import 'package:easyedubd_app/features/presentation/screens/courses/screens/page
 import 'package:easyedubd_app/features/presentation/screens/admin/promotion_management_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/promotion_course_assignment_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/course_details_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/bundle_details_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/lesson_player.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/lesson_coming_soon_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/dashboard/dashboard_screen.dart';
@@ -24,13 +25,24 @@ import 'package:easyedubd_app/features/presentation/screens/admin/course_managem
 import 'package:easyedubd_app/features/presentation/screens/admin/user_detail_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/course_enrollment_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/chapter_management_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/admin/bundle_management_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/lesson_management_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/splash/splash_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/settings/security_test_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/settings/notifications_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/settings/contact_screen.dart';
 
-import 'package:easyedubd_app/shared/widgets/youtube_player.dart';
+import 'package:easyedubd_app/core/config/app_config.dart';
+import 'package:easyedubd_app/features/presentation/screens/admin/live_class_management_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/admin/payment_requests_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/drm_lesson_player.dart';
+import 'package:easyedubd_app/features/presentation/screens/downloads/downloads_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/levels/level_courses_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/live_stream/live_class.dart';
+import 'package:easyedubd_app/features/presentation/screens/live_stream/live_classes_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/payments/checkout_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/payments/my_payments_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/update/update_required_screen.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,7 +56,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   final supabase = ref.read(supabaseProvider);
 
-  final routeObserver = RouteObserver<PageRoute<dynamic>>();
+  // Must be the same instance screens subscribe to (routeObserverProvider),
+  // otherwise RouteAware.didPopNext never fires.
+  final routeObserver = ref.read(routeObserverProvider);
 
   return GoRouter(
     initialLocation: '/splash',
@@ -57,6 +71,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       );
       // Diagnostic screen is reachable at any auth state for testing.
       if (state.matchedLocation == '/security-test') return null;
+
+      // Builds below app_config.min_supported_build can't be used.
+      final mustUpdate = ref.read(forceUpdateProvider).value == true;
+      if (mustUpdate) {
+        return state.matchedLocation == '/update-required'
+            ? null
+            : '/update-required';
+      }
+      if (state.matchedLocation == '/update-required') return '/splash';
+
       final session = supabase.auth.currentSession;
 
       // Enforce admin-only access to /admin/* routes. While the UI menus
@@ -214,6 +238,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
 
+      GoRoute(
+        name: 'bundle-details',
+        path: '/bundle/:bundleId',
+        builder: (context, state) {
+          final bundleId = int.parse(state.pathParameters['bundleId']!);
+          return BundleDetailsScreen(bundleId: bundleId);
+        },
+      ),
+
       // ✅ Lesson player (IMPORTANT FIXED DESIGN)
       GoRoute(
         name: 'lesson-player',
@@ -234,6 +267,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               allChapters: extra.allChapters,
               previousChapter: extra.previousChapter,
               nextChapter: extra.nextChapter,
+              startAt: extra.startAt,
             );
           }
           final title = extra as String?;
@@ -265,10 +299,76 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       GoRoute(
-        name: 'youtubeplayer',
-        path: '/youtubeplayer',
+        name: 'update-required',
+        path: '/update-required',
+        builder: (context, state) => const UpdateRequiredScreen(),
+      ),
 
-        builder: (context, state) => const YoutubePlayerScreen(),
+      // DRM (VdoCipher) lesson, streaming or downloaded.
+      GoRoute(
+        name: 'drm-lesson',
+        path: '/drm-lesson',
+        redirect: (context, state) =>
+            state.extra is DrmLessonArgs ? null : '/dashboard',
+        builder: (context, state) =>
+            DrmLessonPlayer(args: state.extra as DrmLessonArgs),
+      ),
+
+      GoRoute(
+        name: 'downloads',
+        path: '/downloads',
+        builder: (context, state) => const DownloadsScreen(),
+      ),
+
+      GoRoute(
+        name: 'live-classes',
+        path: '/live',
+        builder: (context, state) => const LiveClassesScreen(),
+      ),
+
+      GoRoute(
+        name: 'live-class',
+        path: '/live/:liveClassId',
+        builder: (context, state) => LiveClassPlayerScreen(
+          liveClassId: int.parse(state.pathParameters['liveClassId']!),
+          liveClass: state.extra is LiveClass ? state.extra as LiveClass : null,
+        ),
+      ),
+
+      GoRoute(
+        name: 'level-courses',
+        path: '/level/:levelId',
+        builder: (context, state) => LevelCoursesScreen(
+          levelId: int.parse(state.pathParameters['levelId']!),
+          title: state.extra as String?,
+        ),
+      ),
+
+      GoRoute(
+        name: 'checkout',
+        path: '/checkout',
+        redirect: (context, state) =>
+            state.extra is CheckoutArgs ? null : '/dashboard',
+        builder: (context, state) =>
+            CheckoutScreen(args: state.extra as CheckoutArgs),
+      ),
+
+      GoRoute(
+        name: 'my-payments',
+        path: '/payments',
+        builder: (context, state) => const MyPaymentsScreen(),
+      ),
+
+      GoRoute(
+        name: 'admin-payments',
+        path: '/admin/payments',
+        builder: (context, state) => const AdminPaymentRequestsScreen(),
+      ),
+
+      GoRoute(
+        name: 'admin-live-classes',
+        path: '/admin/live-classes',
+        builder: (context, state) => const AdminLiveClassManagementScreen(),
       ),
 
       GoRoute(
@@ -355,6 +455,25 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return PromotionCourseAssignmentScreen(
             promotionId: promotionId,
             promotionName: promotionName,
+          );
+        },
+      ),
+
+      GoRoute(
+        name: 'admin-bundles',
+        path: '/admin/bundles',
+        builder: (context, state) => const AdminBundleManagementScreen(),
+      ),
+
+      GoRoute(
+        name: 'admin-bundle-courses',
+        path: '/admin/bundles/:bundleId/courses',
+        builder: (context, state) {
+          final bundleId = int.parse(state.pathParameters['bundleId']!);
+          final bundleTitle = state.extra as String? ?? 'Bundle';
+          return AdminBundleCoursesScreen(
+            bundleId: bundleId,
+            bundleTitle: bundleTitle,
           );
         },
       ),

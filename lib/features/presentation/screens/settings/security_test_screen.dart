@@ -67,7 +67,14 @@ class _SecurityTestScreenState extends State<SecurityTestScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final platform = Platform.isIOS ? 'iOS' : 'Android';
+    final platform = Platform.isIOS
+        ? 'iOS'
+        : Platform.isMacOS
+            ? 'macOS'
+            : Platform.isWindows
+                ? 'Windows'
+                : 'Android';
+    final isDesktop = Platform.isMacOS || Platform.isWindows;
     return Scaffold(
       appBar: AppBar(title: const Text('Screen Security Test')),
       body: ListView(
@@ -89,7 +96,9 @@ class _SecurityTestScreenState extends State<SecurityTestScreen> {
             ok: _enabled,
             note: Platform.isIOS
                 ? 'White screen shown in app switcher.'
-                : 'FLAG_SECURE blocks the recents thumbnail on Android.',
+                : isDesktop
+                    ? 'The window is left out of screenshots and window previews.'
+                    : 'FLAG_SECURE blocks the recents thumbnail on Android.',
           ),
           _StatusTile(
             label: 'Screen recording',
@@ -97,7 +106,9 @@ class _SecurityTestScreenState extends State<SecurityTestScreen> {
             ok: !_isRecording,
             note: Platform.isIOS
                 ? 'Detects iOS screen recording.'
-                : 'Not detectable on Android (blocked via FLAG_SECURE).',
+                : isDesktop
+                    ? 'Not detectable on desktop. Recordings show the window as blank.'
+                    : 'Not detectable on Android (blocked via FLAG_SECURE).',
           ),
           const SizedBox(height: 16),
           Row(

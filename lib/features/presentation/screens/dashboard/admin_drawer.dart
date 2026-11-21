@@ -93,6 +93,33 @@ class AdminDrawer extends ConsumerWidget {
             },
           ),
           ListTile(
+            leading: const Icon(Icons.live_tv_outlined),
+            title: const Text('Live Classes'),
+            onTap: () {
+              final router = GoRouter.of(context);
+              context.pop();
+              router.push('/live');
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.download_for_offline_outlined),
+            title: const Text('Downloads'),
+            onTap: () {
+              final router = GoRouter.of(context);
+              context.pop();
+              router.push('/downloads');
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: const Text('My Payments'),
+            onTap: () {
+              final router = GoRouter.of(context);
+              context.pop();
+              router.push('/payments');
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.headset_mic_rounded),
             title: const Text('Contact'),
             onTap: () {
@@ -133,12 +160,39 @@ class AdminDrawer extends ConsumerWidget {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.collections_bookmark_outlined),
+              title: const Text('Bundles'),
+              onTap: () {
+                final router = GoRouter.of(context);
+                context.pop();
+                router.push('/admin/bundles');
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.local_offer_outlined),
               title: const Text('Promotions'),
               onTap: () {
                 final router = GoRouter.of(context);
                 context.pop();
                 router.push('/admin/promotions');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.payments_outlined),
+              title: const Text('Payment Requests'),
+              onTap: () {
+                final router = GoRouter.of(context);
+                context.pop();
+                router.push('/admin/payments');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.podcasts_outlined),
+              title: const Text('Live Class Management'),
+              onTap: () {
+                final router = GoRouter.of(context);
+                context.pop();
+                router.push('/admin/live-classes');
               },
             ),
           ],

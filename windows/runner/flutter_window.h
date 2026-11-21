@@ -3,6 +3,8 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/encodable_value.h>
 
 #include <memory>
 
@@ -28,6 +30,14 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // "easyedubd/screen_security" channel used by ScreenSecurityService.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      screen_security_channel_;
+
+  // Excludes the window from screenshots / screen recordings. Returns false
+  // if Windows refused (e.g. very old Windows versions).
+  bool SetCaptureProtection(bool enabled);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

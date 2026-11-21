@@ -22,7 +22,7 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
 
 ## In Progress (uncommitted, per `git status` on 2026-11-19)
 - New: `supabase/migrations/0008_cache_version_mechanism.sql`, `0009_lesson_progress.sql`.
-  **Unknown whether they've been applied to the live DB** (ask).
+  **Unknown whether they've been applied to the live DB** (ask). `0010_bundles_and_watch_state.sql` is **not applied**.
 - New: `lib/core/progress/lesson_progress.dart` (`LessonProgressRepository`, `completedLessonIdsProvider`)
 - New tests: `test/cache_version_e2e_test.dart`, `test/cache_version_migration_test.dart`
 - Modified (16 files, +214/−108): `main.dart`, `cache_service.dart`, `device_service.dart`, `auth_provider.dart`,
@@ -38,6 +38,7 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
   check `cache_version` (see `features/cache-invalidation.md`).
 
 ## Next Up
+0. Platform rollout steps 1–5 in `context/features/platform-rollout.md` (apply 0011, deploy edge fn, release, raise min build, move paid lessons to VdoCipher).
 1. Get the bug list from the user, then reproduce each one.
 2. Confirm 0008/0009 are applied, run `flutter analyze` + `flutter test`, then commit the uncommitted work.
 3. TBD (ask): roadmap items (exam, live stream placeholders exist).
@@ -50,7 +51,7 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
 - iOS / web releases planned? Dark mode? Bangla localisation?
 - Roles beyond admin/student?
 - `.env` is tracked in git and bundled in the app. Intended? (OK for the publishable key; must never hold service-role keys.)
-- Should video access also be protected server-side (today `CourseAccessService` is client-only)?
+- Should video access also be protected server-side? (Yes, recommended: paid `video_id`s are readable by all users today. See session notes.)
 
 ## Architecture Decisions
 - **2026-11 (0008):** server `cache_version` counter + statement triggers. Clients check on start/resume and wipe Hive
@@ -61,6 +62,59 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
 - **Earlier:** device approval via a SECURITY DEFINER `verify_device` RPC; admin checks via `is_admin()` to avoid RLS recursion.
 
 ## Session Notes
+- **2026-11-19 (platform foundation, branch `local-dev`, uncommitted):** this session researched Shikho-style features,
+  YouTube policy, VdoCipher, BD payments and session limits, then built levels, DRM lessons + offline downloads, free and paid
+  live classes, manual bKash/Nagad checkout + admin approval, force update, 1 phone + 1 PC device policy, one-device
+  playback and a moving watermark. Full list + **rollout order**: `context/features/platform-rollout.md`.
+  - Migration `0011_platform_foundation.sql` (additive; **not applied**) + edge function `supabase/functions/vdocipher-otp`
+    (**not deployed**; needs `VDOCIPHER_API_SECRET`).
+  - New dep `vdocipher_flutter ^2.8.6` (user chose VdoCipher). Android: FlutterFragmentActivity, AppCompat theme, minSdk 24.
+  - 136/136 tests pass (12 new in `test/platform_foundation_test.dart`); `lib/` has no analyzer errors or warnings.
+  - Not run on a device yet. Windows DRM (VdoCipher web player in WebView2) is untested.
+- **2026-11-19 (bundles + continue watching, branch `local-dev`, uncommitted):** 124/124 tests pass, analyzer unchanged (29 pre-existing).
+  - **New migration `0010_bundles_and_watch_state.sql`, NOT applied.** Adds `bundle.price`, RLS on `bundle`/`bundle_courses`
+    (read all, admin write), and the `lesson_watch_state` table. Without it: bundle prices can't be saved (admin gets a
+    warning, the rest saves), and watch positions stay on the device only.
+  - Student: dashboard "Course Bundles" row (`courses/widgets/bundle_card.dart`), `/bundle/:id` details page with WhatsApp
+    enroll (`pages/bundle_details_screen.dart`, PostHog `bundle_enroll_button_clicked`), "Also in bundle" on course details.
+    Bundle access still comes from `EnrollmentRepository` (bundle enrollments → bundle_courses → course ids).
+  - Admin: drawer → Bundles (`admin/bundle_management_screen.dart`): create/edit/hide/delete (delete refused while students
+    are enrolled), add/remove courses. User detail → Enroll → "Add to Bundle"; enrollment rows show the bundle title.
+  - Continue watching: `core/progress/watch_history.dart` (`watchHistoryProvider`). The player saves position locally every 10s,
+    syncs on pause/end/lesson switch/exit and every 30s. Any lesson reopens at its saved spot. Dashboard row
+    (`dashboard/widgets/continue_watching_section.dart`): one card per course, finished lesson → next lesson with a video.
+  - Not run on a device. Noticed, not changed: `EnrollmentRepository` ignores `expires_at`, so expired enrollments
+    (course or bundle) still grant access although the admin UI shows "Expired".
+- **2026-11-19 (desktop player + anti-piracy, branch `local-dev`, uncommitted):** 113/113 tests pass, no new analyzer warnings.
+  - Replaced `youtube_player_flutter` with `lib/shared/widgets/secure_youtube_player.dart` (on `flutter_inappwebview`, now a direct dep).
+    Cause of the Windows failure: WebView2 ignores `initialData.baseUrl`, so the page had an `about:blank` origin and YouTube
+    rejected the embed (error 152/153). Windows now serves the page from a 127.0.0.1 server. Also on Windows, an unhandled
+    popup ("Watch on YouTube") loaded inside the player. Now blocked by a sandboxed iframe, `onCreateWindow`,
+    `shouldOverrideUrlLoading` and Android `regexToCancelSubFramesLoading`. Inspector off, controls are Flutter-only,
+    YouTube UI covered when not playing.
+  - Verified on macOS (ad-hoc build) for both loading modes: plays, pause/seek/speed work, top and iframe redirects to
+    youtube.com are blocked, `window.open` returns null, fullscreen keeps the same webview, `load()` switches video.
+    **Windows not run** (no machine here). Needs a test on real Windows.
+  - Desktop screenshot/recording block (`screen_protector` is mobile-only): macOS `sharingType = .none`, Windows
+    `WDA_EXCLUDEFROMCAPTURE`, on from the first frame.
+  - `LessonPlayer`: invalid video id crashed (`late` controller). Fullscreen now works on desktop (in-window), with back/Esc to exit.
+  - `logout()` threw on Windows (and potentially for email users) before Supabase sign-out. Now always signs out.
+    Google button hidden on Windows (no plugin). macOS got the Google URL scheme.
+  - macOS fingerprint no longer includes the OS version (updates forced re-approval). macOS never shipped, so this is safe.
+  - macOS signing: `DEVELOPMENT_TEAM = CD4R968297` added. **The Xcode Apple ID login is expired**, so re-login in Xcode → Settings → Accounts
+    before `flutter run -d macos` works.
+  - Removed dead `/youtubeplayer` route.
+  - **Open, server side:** student queries select `chapter(*, lesson(*))`, so every paid `video_id` reaches every
+    user and is cached in Hive. Needs an RLS/RPC change (not done; needs a migration on the live DB).
+- **2026-11-19 (bug pass, branch `local-dev`, uncommitted):** `flutter test` went from 6 failing (one hung 10 min) to
+  106/106 passing in ~3s. `lib/` has no analyzer warnings. Fixes:
+  - Router built its own `RouteObserver`, separate from the one in `routeObserverProvider`, so `CourseListScreen.didPopNext` never fired.
+  - `CourseListScreen.dispose` used `ref.read`, which throws in Riverpod 3. The observer is now cached in a field.
+  - The `lesson_progress` upsert is now `ignoreDuplicates` (there's no UPDATE policy, so DO UPDATE was rejected by RLS on re-complete).
+  - Admin "Add to Course" dialog: `enrollingId` was reset on every rebuild, so there was no spinner and a double tap could enroll twice.
+  - Onboarding uses the computed `departmentValue`, so an empty value keeps the existing department.
+  - `resolveAvatarUrl` is safe without Supabase init. Stale admin tests updated (confirm dialog, avatar finder, refresh deadlock).
+  - Still open: the admin user detail shows only page 1 of devices and enrollments (15 max).
 - **2026-11-19:** Branch flow `local-dev` (no Play) → `dev` (Play alpha) → `main` (production, manual upload).
   Commit `d6d200e` (workflows only). Not pushed yet.
 - **2026-11-19:** Created `CLAUDE.md` + `context/` docs. No code changes. Bugs left for later at the user's request.

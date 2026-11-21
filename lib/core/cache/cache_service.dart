@@ -51,8 +51,10 @@ class CacheService {
     int? limit,
     bool includeChapters = true,
     String? search,
+    int? levelId,
   }) {
     if (courseId != null) return 'course_$courseId';
+    if (levelId != null) return 'level_${levelId}_$includeChapters';
     // Normalize search so equivalent queries ("  Math " vs "math") share
     // a cache entry.
     final normalizedSearch = (search == null || search.trim().isEmpty)
@@ -132,6 +134,19 @@ class CacheService {
   static Future<void> setLastSeenCacheVersion(int version) async {
     if (!_ready) return;
     await _meta.put(_kLastSeenCacheVersion, version);
+  }
+
+  // ============ User state that must survive cache wipes ============
+  // The meta box is NOT cleared by cache_version invalidation or
+  // clearAll(), so it's the place for per-user state like watch history.
+  static dynamic getMeta(String key) {
+    if (!_ready) return null;
+    return _meta.get(key);
+  }
+
+  static Future<void> putMeta(String key, dynamic data) async {
+    if (!_ready) return;
+    await _meta.put(key, data);
   }
 
   // ============ Last verified device status ============

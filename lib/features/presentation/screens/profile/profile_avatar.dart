@@ -15,7 +15,13 @@ String? resolveAvatarUrl(Profile? profile) {
     return fromProfile.trim();
   }
 
-  final user = Supabase.instance.client.auth.currentUser;
+  User? user;
+  try {
+    user = Supabase.instance.client.auth.currentUser;
+  } catch (_) {
+    // Supabase not initialised (e.g. widget tests): no auth fallback.
+    user = null;
+  }
   final metadata = user?.userMetadata;
   if (metadata != null) {
     final candidate = metadata['avatar_url'] ?? metadata['picture'];

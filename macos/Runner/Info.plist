@@ -28,5 +28,17 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- Google Sign-in: same reversed iOS client id as ios/Runner/Info.plist -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.19512870556-ghq8r44bordpptb0evmrrc55rrbhsvr8</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

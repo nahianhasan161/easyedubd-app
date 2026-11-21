@@ -1,3 +1,4 @@
+import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/core/providers/auth_provider.dart';
 import 'package:easyedubd_app/core/startup/startup_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/onboarding/onboarding_provider.dart';
@@ -49,6 +50,11 @@ final authListenable = Provider<Listenable>((ref) {
   // navigation through while the profile is loading) can re-check the role.
   ref.listen(currentProfileProvider, (previous, next) {
     if (previous?.isLoading != next.isLoading) controller.refresh();
+  });
+
+  // Refresh when the force-update check resolves or changes.
+  ref.listen(forceUpdateProvider, (previous, next) {
+    if (previous?.value != next.value) controller.refresh();
   });
 
   ref.onDispose(controller.dispose);

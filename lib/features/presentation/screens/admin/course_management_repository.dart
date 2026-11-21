@@ -195,8 +195,28 @@ class AdminCourseManagementRepository {
     );
   }
 
-  Future<void> createLesson(Map<String, dynamic> data) async {
-    await _supabase.from('lesson').insert(data);
+  /// Inserts a lesson and returns its id (as text, like `Lesson.id`).
+  Future<String> createLesson(Map<String, dynamic> data) async {
+    final row = await _supabase.from('lesson').insert(data).select('id').single();
+    return row['id'].toString();
+  }
+
+  /// VdoCipher id of a DRM lesson (admin-only `lesson_media`, 0011).
+  Future<String?> getVdoCipherId(String lessonId) async {
+    final row = await _supabase
+        .from('lesson_media')
+        .select('vdocipher_video_id')
+        .eq('lesson_id', lessonId)
+        .maybeSingle();
+    return row?['vdocipher_video_id'] as String?;
+  }
+
+  Future<void> setVdoCipherId(String lessonId, String videoId) async {
+    await _supabase.from('lesson_media').upsert({
+      'lesson_id': lessonId,
+      'vdocipher_video_id': videoId,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
   }
 
   Future<void> updateLesson(int id, Map<String, dynamic> data) async {

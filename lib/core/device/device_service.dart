@@ -106,7 +106,12 @@ class DeviceService {
       manufacturer = "Apple";
       osVersion = info.osRelease;
 
-      raw = [info.systemGUID ?? '', info.modelName, info.osRelease].join('|');
+      // Hardware UUID + model only. osRelease used to be included, which made
+      // every macOS update look like a new device needing re-approval. If the
+      // UUID is ever unavailable, fall back to the per-install id so Macs of
+      // the same model don't all share one fingerprint.
+      final guid = info.systemGUID ?? '';
+      raw = [guid.isNotEmpty ? guid : installationId, info.modelName].join('|');
     }
 
     // Computed after the platform branches above have filled in

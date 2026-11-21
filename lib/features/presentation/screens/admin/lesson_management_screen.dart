@@ -60,6 +60,19 @@ class _AdminLessonManagementScreenState
     );
     bool isLocked = lesson?.isLocked ?? true;
     bool isCompleted = lesson?.isCompleted ?? false;
+    String provider = lesson?.videoProvider ?? 'youtube';
+    bool allowDownload = lesson?.allowDownload ?? false;
+    bool freePreview = lesson?.isFreePreview ?? false;
+    final vdoIdController = TextEditingController();
+    if (lesson != null && lesson.isDrm) {
+      try {
+        vdoIdController.text = await ref
+                .read(adminCourseManagementRepositoryProvider)
+                .getVdoCipherId(lesson.id) ??
+            '';
+      } catch (_) {}
+    }
+    if (!mounted) return;
     String? errorText;
 
     final result = await showDialog<bool>(
@@ -88,9 +101,42 @@ class _AdminLessonManagementScreenState
                   decoration: const InputDecoration(labelText: 'Description'),
                   maxLines: 3,
                 ),
-                TextField(
-                  controller: videoIdController,
-                  decoration: const InputDecoration(labelText: 'Video ID'),
+                DropdownButtonFormField<String>(
+                  initialValue: provider,
+                  decoration: const InputDecoration(labelText: 'Video source'),
+                  items: const [
+                    DropdownMenuItem(value: 'youtube', child: Text('YouTube (legacy)')),
+                    DropdownMenuItem(
+                        value: 'vdocipher', child: Text('VdoCipher (DRM, downloadable)')),
+                  ],
+                  onChanged: (v) => setDialogState(() => provider = v ?? 'youtube'),
+                ),
+                if (provider == 'youtube')
+                  TextField(
+                    controller: videoIdController,
+                    decoration: const InputDecoration(labelText: 'YouTube Video ID'),
+                  )
+                else ...[
+                  TextField(
+                    controller: vdoIdController,
+                    decoration: const InputDecoration(
+                      labelText: 'VdoCipher Video ID',
+                      helperText: 'From the VdoCipher dashboard. Students never see it.',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Allow offline download'),
+                    value: allowDownload,
+                    onChanged: (v) => setDialogState(() => allowDownload = v),
+                  ),
+                ],
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Free preview'),
+                  subtitle: const Text('Anyone can watch this lesson of a paid course'),
+                  value: freePreview,
+                  onChanged: (v) => setDialogState(() => freePreview = v),
                 ),
                 TextField(
                   controller: durationController,
@@ -142,29 +188,48 @@ class _AdminLessonManagementScreenState
                   return;
                 }
 
+                final isDrm = provider == 'vdocipher';
+                final vdoId = vdoIdController.text.trim();
+                if (isDrm && vdoId.isEmpty) {
+                  setDialogState(() => errorText = 'VdoCipher Video ID is required');
+                  return;
+                }
+
                 try {
                   final duration = int.tryParse(durationController.text.trim());
                   final position = int.tryParse(positionController.text.trim());
                   final payload = {
                     'title': title,
                     'description': descController.text.trim(),
-                    'videoId': videoIdController.text.trim(),
+                    // DRM lessons keep the legacy column empty: old app
+                    // versions then show "coming soon" instead of failing.
+                    'videoId': isDrm ? '' : videoIdController.text.trim(),
                     'duration': duration ?? 0,
                     'chapter_id': widget.chapterId,
                     'position': position ?? 0,
                     'isComplete': isCompleted,
                     'isLock': isLocked,
                   };
-
-                  if (isEdit) {
-                    await ref
-                        .read(adminCourseManagementRepositoryProvider)
-                        .updateLesson(int.parse(lesson.id), payload);
-                  } else {
-                    await ref
-                        .read(adminCourseManagementRepositoryProvider)
-                        .createLesson(payload);
+                  // New columns (migration 0011) are only sent when used,
+                  // so saving plain YouTube lessons works before it's applied.
+                  final usesNewColumns = isDrm || allowDownload || freePreview ||
+                      (lesson != null &&
+                          (lesson.isDrm || lesson.allowDownload || lesson.isFreePreview));
+                  if (usesNewColumns) {
+                    payload['video_provider'] = provider;
+                    payload['allow_download'] = isDrm && allowDownload;
+                    payload['is_free_preview'] = freePreview;
                   }
+
+                  final repo = ref.read(adminCourseManagementRepositoryProvider);
+                  final String lessonId;
+                  if (isEdit) {
+                    await repo.updateLesson(int.parse(lesson.id), payload);
+                    lessonId = lesson.id;
+                  } else {
+                    lessonId = await repo.createLesson(payload);
+                  }
+                  if (isDrm) await repo.setVdoCipherId(lessonId, vdoId);
                   if (dialogContext.mounted) Navigator.of(dialogContext).pop(true);
                   await refreshStudentCourseCaches(ref);
                 } catch (e) {
@@ -330,13 +395,13 @@ class _AdminLessonManagementScreenState
                                     leading: CircleAvatar(
                                       backgroundColor: lesson.isLocked
                                           ? Colors.grey
-                                          : lesson.videoId.isEmpty
+                                          : !lesson.hasVideo
                                               ? Colors.orange
                                               : Colors.green,
                                       child: Icon(
                                         lesson.isLocked
                                             ? Icons.lock
-                                            : lesson.videoId.isEmpty
+                                            : !lesson.hasVideo
                                                 ? Icons.schedule_rounded
                                                 : Icons.play_arrow,
                                         color: Colors.white,
@@ -349,16 +414,32 @@ class _AdminLessonManagementScreenState
                                     ),
                                     subtitle: Row(
                                       children: [
-                                        if (lesson.videoId.isNotEmpty)
+                                        if (lesson.hasVideo)
                                           Text(
                                             '${lesson.duration.inMinutes} min',
                                           ),
-                                        if (lesson.videoId.isNotEmpty)
+                                        if (lesson.hasVideo)
                                           const SizedBox(width: 6),
+                                        if (lesson.isDrm)
+                                          const Padding(
+                                            padding: EdgeInsets.only(right: 6),
+                                            child: Text('DRM',
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Colors.deepPurple)),
+                                          ),
+                                        if (lesson.isFreePreview)
+                                          const Padding(
+                                            padding: EdgeInsets.only(right: 6),
+                                            child: Text('Preview',
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Colors.green)),
+                                          ),
                                         Text(
                                           lesson.isCompleted ? 'Completed' : 'Not completed',
                                         ),
-                                        if (lesson.videoId.isEmpty) ...[
+                                        if (!lesson.hasVideo) ...[
                                           const SizedBox(width: 8),
                                           Container(
                                             padding: const EdgeInsets.symmetric(

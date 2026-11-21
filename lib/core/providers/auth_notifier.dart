@@ -1,4 +1,6 @@
+import 'package:easyedubd_app/core/downloads/offline_downloads.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:easyedubd_app/core/device/device_provider.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +18,10 @@ final authControllerProvider = AsyncNotifierProvider<AuthController, Session?>(
 class AuthController extends AsyncNotifier<Session?> {
   late final SupabaseClient supabase;
 
+  /// google_sign_in has no Windows (or Linux) implementation.
+  static bool get googleSignInSupported =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
+
   @override
   Future<Session?> build() async {
     supabase = ref.read(supabaseProvider);
@@ -26,13 +32,14 @@ class AuthController extends AsyncNotifier<Session?> {
     state = const AsyncLoading();
 
     try {
-      final response = await supabase.auth.signInWithPassword(
-        email: email,
-        password: password,
-      ).timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => throw TimeoutException('Login timed out. Please check your connection.'),
-      );
+      final response = await supabase.auth
+          .signInWithPassword(email: email, password: password)
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => throw TimeoutException(
+              'Login timed out. Please check your connection.',
+            ),
+          );
 
       state = AsyncData(response.session);
     } catch (e, st) {
@@ -86,8 +93,30 @@ class AuthController extends AsyncNotifier<Session?> {
   Future<void> logout() async {
     state = const AsyncLoading();
 
-    await GoogleSignIn.instance.signOut();
-    await supabase.auth.signOut();
+    // Downloaded DRM lessons + their licences belong to this account;
+    // delete them so the next person on this device can't play them.
+    await OfflineDownloads.purgeAll();
+
+    // Google sign-out can throw (no plugin on Windows, or GoogleSignIn was
+    // never initialised for email users). It must never stop the Supabase
+    // sign-out, or the user stays logged in.
+    if (googleSignInSupported) {
+      try {
+        await GoogleSignIn.instance.signOut().timeout(
+          const Duration(seconds: 5),
+        );
+      } catch (e) {
+        debugPrint('Google sign-out skipped: $e');
+      }
+    }
+    try {
+      await supabase.auth.signOut().timeout(const Duration(seconds: 10));
+    } catch (e, st) {
+      // signOut clears the local session even when the network call fails,
+      // so the user is still logged out locally.
+      debugPrint('Supabase sign-out error: $e');
+      debugPrintStack(stackTrace: st);
+    }
 
     state = const AsyncData(null);
   }

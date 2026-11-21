@@ -4,6 +4,7 @@ import 'package:easyedubd_app/features/presentation/screens/courses/models/cours
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/profile/profile_provider.dart';
 import 'package:easyedubd_app/shared/widgets/confirm_dialog.dart';
+import 'package:easyedubd_app/features/presentation/screens/levels/academic_level.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,6 +53,10 @@ class _AdminCourseManagementScreenState
       text: (course?.position ?? 0).toString(),
     );
     bool isFree = course?.is_free ?? true;
+    int? levelId = course?.levelId;
+    // Empty before migration 0011; then the field is hidden and not sent.
+    final levels = await ref.read(academicLevelsProvider.future);
+    if (!mounted) return;
     String? errorText;
 
     final result = await showDialog<bool>(
@@ -92,6 +97,21 @@ class _AdminCourseManagementScreenState
                   controller: subjectController,
                   decoration: const InputDecoration(labelText: 'Subject'),
                 ),
+                if (levels.isNotEmpty)
+                  DropdownButtonFormField<int?>(
+                    initialValue:
+                        levels.any((l) => l.id == levelId) ? levelId : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Class / Level (SSC, HSC, NU...)'),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                          value: null, child: Text('— Not set —')),
+                      for (final l in levels)
+                        DropdownMenuItem<int?>(value: l.id, child: Text(l.name)),
+                    ],
+                    onChanged: (v) => setDialogState(() => levelId = v),
+                  ),
                 Row(
                   children: [
                     Switch(
@@ -144,6 +164,7 @@ class _AdminCourseManagementScreenState
                     'price': isFree || price == null ? null : price * 100,
                     'position': int.tryParse(positionController.text.trim()) ?? 0,
                     'status': 'published',
+                    if (levels.isNotEmpty) 'level_id': levelId,
                   };
 
                   if (isEdit) {

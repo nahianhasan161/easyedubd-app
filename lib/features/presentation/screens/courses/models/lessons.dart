@@ -9,6 +9,18 @@ class Lesson {
   final bool isLocked;
   final int? position;
 
+  /// 'youtube' (legacy, plays [videoId]) or 'vdocipher' (DRM; the video id
+  /// stays on the server and playback goes through the vdocipher-otp
+  /// edge function). Columns from migration 0011; defaults keep old rows
+  /// and old cache entries working.
+  final String videoProvider;
+
+  /// Admin allowed offline download (DRM lessons only).
+  final bool allowDownload;
+
+  /// Watchable without enrolling (sample lesson of a paid course).
+  final bool isFreePreview;
+
   const Lesson({
     required this.id,
     required this.title,
@@ -19,7 +31,18 @@ class Lesson {
     this.isCompleted = false,
     this.isLocked = false,
     this.position,
+    this.videoProvider = 'youtube',
+    this.allowDownload = false,
+    this.isFreePreview = false,
   });
+
+  bool get isDrm => videoProvider == 'vdocipher';
+
+  /// Has something to play (otherwise the app shows "coming soon").
+  bool get hasVideo => isDrm || videoId.isNotEmpty;
+
+  /// Offline download is possible for this lesson.
+  bool get canDownload => isDrm && allowDownload;
 
   factory Lesson.fromJson(Map<String, dynamic> json) {
     // Supabase returns snake_case column names, so read both conventions.
@@ -44,6 +67,10 @@ class Lesson {
 
       isLocked: isLocked,
       position: position,
+      videoProvider:
+          (json['video_provider'] ?? 'youtube').toString().toLowerCase(),
+      allowDownload: json['allow_download'] == true,
+      isFreePreview: json['is_free_preview'] == true,
     );
   }
 }

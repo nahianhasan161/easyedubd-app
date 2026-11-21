@@ -20,7 +20,7 @@ paid or free YouTube-hosted course lessons. Content and auth come from Supabase.
 - Routing: `go_router ^17.3.0`
 - Backend: `supabase_flutter ^2.15.0` (Postgres + RLS + RPC, Auth); `google_sign_in ^7.2.0` (v7 `GoogleSignIn.instance` API)
 - Local cache: `hive ^2.2.3` / `hive_flutter`; secure storage: `flutter_secure_storage ^10`
-- Video: `youtube_player_flutter ^9.1.1`; analytics/session replay: `posthog_flutter ^5.24`
+- Video: own `SecureYoutubePlayer` on `flutter_inappwebview ^6.1.5` (legacy YouTube lessons) + `vdocipher_flutter ^2.8.6` (DRM lessons, offline downloads; Android needs FlutterFragmentActivity + minSdk 24); analytics/session replay: `posthog_flutter ^5.24`
 - Security: `screen_protector`, `device_info_plus`, `crypto` (device fingerprint)
 - Riverpod 3, go_router 17, and google_sign_in 7 changed their APIs from older versions. Check pub.dev changelogs and don't rely on memory.
 
@@ -57,8 +57,12 @@ flutter build windows --release
 - `lib/features/presentation/screens/<feature>/`: one folder per area: `courses/` (models, repository, providers,
   pages, widgets), `dashboard/`, `admin/`, `onboarding/`, `profile/`, `login/`, `device_status/`, `settings/`, `splash/`.
   `auth/`, `exam/`, `live_stream/` are empty placeholders.
-- `lib/shared/widgets/`: `course_slider.dart`, `app_refresh_wrapper.dart`, `App_cached_image.dart`, `youtube_player.dart`, `confirm_dialog.dart`
-- `supabase/migrations/`: 0002–0009 (there's no 0001; the base schema was created in the dashboard)
+- `lib/shared/widgets/`: `course_slider.dart`, `app_refresh_wrapper.dart`, `App_cached_image.dart`, `secure_youtube_player.dart` (anti-piracy player: no input to webview, sandboxed iframe, blocked navigation/popups; Windows loads it from a loopback server for a valid origin), `confirm_dialog.dart`
+- Desktop screen-capture block is native: `macos/Runner/MainFlutterWindow.swift` + `windows/runner/flutter_window.cpp` (`easyedubd/screen_security` channel)
+- `supabase/migrations/`: 0002–0011 (there's no 0001; the base schema was created in the dashboard). `supabase/functions/vdocipher-otp/`: DRM OTP edge function
+- Platform features (levels, DRM/offline, live, payments, force update, device + playback limits): see `context/features/platform-rollout.md`
+  - `core/config/app_config.dart`, `core/video/`, `core/downloads/`, `core/security/playback_guard.dart`
+  - `screens/levels/`, `screens/live_stream/`, `screens/payments/`, `screens/downloads/`, `screens/update/`, `pages/drm_lesson_player.dart`
 - `test/`: provider/cache/recommendation tests (plain `flutter_test`)
 
 ## Big files: grep or read ranges, don't read whole
@@ -68,6 +72,7 @@ flutter build windows --release
 `profile/profile_screen.dart` (502), `course_list/providers/course_list_provider.dart` (450), `core/router/app_router.dart` (429).
 
 ## Conventions (non-obvious)
+- **Production is live: DB changes are additive only.** No drop/rename/retype and no rewriting of existing values. Old app versions must keep working until `app_config.min_supported_build` is raised.
 - IDs: `course`/`enrollment`/`promotion` = `int`; `profiles.id`/user ids = `String` (uuid); **lesson ids treated as `String`**.
 - Admin = `profiles.role == 'admin'` (compare lowercase). DB side uses the `public.is_admin()` SECURITY DEFINER helper in RLS.
 - Lesson completion is **per user** in `lesson_progress`. Never write `lesson."isComplete"` for students.
