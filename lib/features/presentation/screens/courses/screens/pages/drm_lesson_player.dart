@@ -7,7 +7,6 @@ import 'package:easyedubd_app/core/progress/watch_history.dart';
 import 'package:easyedubd_app/core/providers/supabase_provider.dart';
 import 'package:easyedubd_app/core/security/playback_guard.dart';
 import 'package:easyedubd_app/core/video/drm_playback_repository.dart';
-import 'package:easyedubd_app/shared/widgets/user_watermark.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -44,8 +43,8 @@ class DrmLessonArgs {
 /// Protection layers: the server issues a short-lived OTP only to an
 /// enrolled user on an approved device; DRM keeps the stream and
 /// downloads encrypted; the VdoCipher SDK refuses rooted / ADB-debugging
-/// setups; screen capture is blocked app-wide; a moving watermark names
-/// the viewer; and only one device of an account plays at a time.
+/// setups; screen capture is blocked app-wide; and only one device of an
+/// account plays at a time.
 class DrmLessonPlayer extends ConsumerStatefulWidget {
   const DrmLessonPlayer({super.key, required this.args});
 
@@ -296,13 +295,7 @@ class _DrmLessonPlayerState extends ConsumerState<DrmLessonPlayer> {
   Widget build(BuildContext context) {
     final video = Container(
       color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          _player(),
-          if (_error == null && !_loading) const UserWatermark(),
-        ],
-      ),
+      child: _player(),
     );
 
     if (_fullscreen) {

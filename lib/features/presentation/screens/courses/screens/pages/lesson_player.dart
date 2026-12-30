@@ -1,7 +1,6 @@
 import 'package:easyedubd_app/core/providers/supabase_provider.dart';
 import 'package:easyedubd_app/core/security/playback_guard.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/drm_lesson_player.dart';
-import 'package:easyedubd_app/shared/widgets/user_watermark.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -572,17 +571,10 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
                   ),
                 ),
               )
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  SecureYoutubePlayer(
-                    controller: controller,
-                    isFullscreen: fullscreen,
-                    onToggleFullscreen: () => _setFullscreen(!fullscreen),
-                  ),
-                  // Names the viewer, so camera recordings are traceable.
-                  const UserWatermark(),
-                ],
+            : SecureYoutubePlayer(
+                controller: controller,
+                isFullscreen: fullscreen,
+                onToggleFullscreen: () => _setFullscreen(!fullscreen),
               );
 
     return PopScope(

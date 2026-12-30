@@ -20,8 +20,9 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 ///     any iframe navigation to a non-embed YouTube URL is cancelled.
 ///  4. Context menu, link previews, text selection, YouTube keyboard
 ///     shortcuts and the web inspector (F12 / Safari "Inspect") are disabled.
-///  5. YouTube's own UI is covered while the video is not playing (before
-///     start, paused, ended), so the end screen with related videos never shows.
+///  5. YouTube's own UI is covered before the start and after the end, so the
+///     end screen with related videos never shows. A paused video stays
+///     visible: students pause to copy the board. Layer 1 still applies.
 ///
 /// YouTube now rejects embeds without a valid origin/referrer (errors 152 and
 /// 153). Android/iOS/macOS load the page with a base URL, which gives it an
@@ -299,6 +300,11 @@ class SecureYoutubePlayer extends StatefulWidget {
   @visibleForTesting
   static bool debugForceLoopbackServer = false;
 
+  /// Leaves the webview out, so widget tests can check the Flutter controls
+  /// without the webview plugin.
+  @visibleForTesting
+  static bool debugOmitWebView = false;
+
   static bool get _useLoopbackServer =>
       debugForceLoopbackServer || (!kIsWeb && Platform.isWindows);
 
@@ -389,7 +395,7 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
       if (v.isPlaying) {
         _scheduleHide();
       } else {
-        _showControls(autoHide: false);
+        _showControls(autoHide: _canHideControls(v));
       }
     }
     if (mounted) setState(() {});
@@ -404,7 +410,7 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
   void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted && _c.value.isPlaying && _dragFraction == null) {
+      if (mounted && _canHideControls(_c.value) && _dragFraction == null) {
         setState(() => _controlsVisible = false);
       }
     });
@@ -551,6 +557,7 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
       v is num ? Duration(milliseconds: (v * 1000).round()) : Duration.zero;
 
   Widget _buildWebView(Uri? pageUrl) {
+    if (SecureYoutubePlayer.debugOmitWebView) return const SizedBox.shrink();
     return InAppWebView(
       key: ValueKey('yt-webview-$_webViewGeneration'),
       initialSettings: _settings,
@@ -616,12 +623,12 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
                         ),
                 ),
               ),
-              // Cover YouTube's own UI (title, logo, end screen) whenever
-              // the video isn't actively playing.
+              // Cover YouTube's own UI (thumbnail, end screen) before the
+              // start and after the end, but never the paused picture.
               if (_shouldCover(v)) const ColoredBox(color: Colors.black),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => _controlsVisible && v.isPlaying
+                onTap: () => _controlsVisible && _canHideControls(v)
                     ? setState(() => _controlsVisible = false)
                     : _showControls(),
                 onDoubleTapDown: (d) {
@@ -653,10 +660,10 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
                 ),
               if (!v.hasError && v.isReady)
                 AnimatedOpacity(
-                  opacity: _controlsVisible || !v.isPlaying ? 1 : 0,
+                  opacity: _controlsVisible || !_canHideControls(v) ? 1 : 0,
                   duration: const Duration(milliseconds: 200),
                   child: IgnorePointer(
-                    ignoring: !(_controlsVisible || !v.isPlaying),
+                    ignoring: !_controlsVisible && _canHideControls(v),
                     child: _buildControls(context, v),
                   ),
                 ),
@@ -667,12 +674,16 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
     );
   }
 
+  /// The controls sit on top of the picture, so they get out of the way
+  /// while it plays and while someone reads a paused board.
+  bool _canHideControls(SecurePlayerValue v) =>
+      v.isPlaying || v.state == SecurePlayerState.paused;
+
   bool _shouldCover(SecurePlayerValue v) {
     if (v.hasError || !v.hasPlayed) return true;
     return v.state == SecurePlayerState.ended ||
         v.state == SecurePlayerState.cued ||
-        v.state == SecurePlayerState.unStarted ||
-        v.state == SecurePlayerState.paused;
+        v.state == SecurePlayerState.unStarted;
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -777,36 +788,42 @@ class _SecureYoutubePlayerState extends State<SecureYoutubePlayer> {
                     '${_fmt(shownPosition)} / ${_fmt(v.duration)}',
                     style: const TextStyle(color: Colors.white, fontSize: 12),
                   ),
+                  // A Slider takes all the height it is offered. Without a fixed
+                  // one it filled the whole video: the line sat in the middle and
+                  // swallowed the taps meant for play/pause.
                   Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 6,
+                    child: SizedBox(
+                      height: 40,
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 6,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 12,
+                          ),
+                          activeTrackColor: Colors.red,
+                          inactiveTrackColor: Colors.white30,
+                          secondaryActiveTrackColor: Colors.white60,
+                          thumbColor: Colors.red,
                         ),
-                        overlayShape: const RoundSliderOverlayShape(
-                          overlayRadius: 12,
+                        child: Slider(
+                          value: shown,
+                          secondaryTrackValue: v.buffered.clamp(0.0, 1.0),
+                          onChangeStart: (f) {
+                            _hideTimer?.cancel();
+                            setState(() => _dragFraction = f);
+                          },
+                          onChanged: (f) => setState(() => _dragFraction = f),
+                          onChangeEnd: (f) {
+                            setState(() => _dragFraction = null);
+                            _c.seekTo(
+                              Duration(milliseconds: (durationMs * f).round()),
+                            );
+                            _showControls();
+                          },
                         ),
-                        activeTrackColor: Colors.red,
-                        inactiveTrackColor: Colors.white30,
-                        secondaryActiveTrackColor: Colors.white60,
-                        thumbColor: Colors.red,
-                      ),
-                      child: Slider(
-                        value: shown,
-                        secondaryTrackValue: v.buffered.clamp(0.0, 1.0),
-                        onChangeStart: (f) {
-                          _hideTimer?.cancel();
-                          setState(() => _dragFraction = f);
-                        },
-                        onChanged: (f) => setState(() => _dragFraction = f),
-                        onChangeEnd: (f) {
-                          setState(() => _dragFraction = null);
-                          _c.seekTo(
-                            Duration(milliseconds: (durationMs * f).round()),
-                          );
-                          _showControls();
-                        },
                       ),
                     ),
                   ),

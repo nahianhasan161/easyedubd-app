@@ -103,29 +103,9 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (!media?.vdocipher_video_id) return json({ error: "no_media" }, 404);
 
-  // Watermark: who is watching. Shown moving over the video so a camera
-  // recording can be traced back to the account.
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("phone, full_name")
-    .eq("id", user.id)
-    .maybeSingle();
-  const mark = [profile?.phone, user.email].filter(Boolean).join(" · ") ||
-    user.id.slice(0, 8);
-
   let rentalSeconds: number | null = null;
   const otpBody: Record<string, unknown> = {
     ttl: 300,
-    annotate: JSON.stringify([
-      {
-        type: "rtext",
-        text: mark,
-        alpha: "0.55",
-        color: "0xFFFFFF",
-        size: "14",
-        interval: "5000",
-      },
-    ]),
   };
   if (offline) {
     const { data: days } = await admin

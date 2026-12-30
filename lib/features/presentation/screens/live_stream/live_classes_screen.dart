@@ -3,7 +3,6 @@ import 'package:easyedubd_app/core/security/playback_guard.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/live_stream/live_class.dart';
 import 'package:easyedubd_app/shared/widgets/secure_youtube_player.dart';
-import 'package:easyedubd_app/shared/widgets/user_watermark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -239,14 +238,11 @@ class _LiveClassPlayerScreenState extends ConsumerState<LiveClassPlayerScreen> {
             )
           : _controller == null
               ? const Center(child: CircularProgressIndicator(color: Colors.white))
-              : Stack(fit: StackFit.expand, children: [
-                  SecureYoutubePlayer(
-                    controller: _controller!,
-                    isFullscreen: _fullscreen,
-                    onToggleFullscreen: () => setState(() => _fullscreen = !_fullscreen),
-                  ),
-                  const UserWatermark(),
-                ]),
+              : SecureYoutubePlayer(
+                  controller: _controller!,
+                  isFullscreen: _fullscreen,
+                  onToggleFullscreen: () => setState(() => _fullscreen = !_fullscreen),
+                ),
     );
 
     if (_fullscreen) {

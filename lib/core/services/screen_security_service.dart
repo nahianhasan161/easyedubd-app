@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:screen_protector/screen_protector.dart';
@@ -66,7 +67,11 @@ class ScreenSecurityService {
 
   /// Enable screenshot blocking and (on iOS) data-leakage protection.
   /// Safe to call multiple times; it is idempotent.
+  ///
+  /// Debug builds leave screenshots on, so the app can be checked while it
+  /// is being built. Release builds (everything students get) always block.
   static Future<void> enable() async {
+    if (kDebugMode) return;
     try {
       if (_isDesktop) {
         await _setDesktopSecure(true);

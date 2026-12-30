@@ -28,7 +28,7 @@ free and paid live classes, offline downloads, and no piracy or account sharing.
 | Payments | `payment_request`, `approve_/reject_payment_request` (creates enrollment) | `screens/payments/`, `/checkout`, `/payments`, admin `/admin/payments` |
 | Devices | `verify_device` (same signature): 1 mobile + 1 desktop auto-approved, more need admin; reinstall on the same hardware inherits approval/revocation | none |
 | One device plays | `active_playback`, `claim_playback`, `playback_heartbeat` | `core/security/playback_guard.dart` in all three players |
-| Watermark | VdoCipher `annotate` (phone + email) | `shared/widgets/user_watermark.dart` over every player |
+| Watermark | removed 2026-12-31 (user's decision); old code is in commit `15b9182` | none |
 
 Android: `MainActivity` → `FlutterFragmentActivity`, AppCompat themes, `minSdk ≥ 24`, foreground-service permissions (VdoCipher requirements).
 Desktop: VdoCipher has no desktop SDK, so DRM lessons use VdoCipher's web player in a WebView (**untested on Windows**;
