@@ -83,6 +83,7 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
     `Lesson.isOpenToAll` is the one check; `LessonPlayer.hasFullAccess` stops a free lesson leading into locked ones.
     Rules test: `node --test supabase/functions/youtube-public-sync/logic.test.ts`. First live check: 202 public, 3 with a public copy, 30 not found. `0013` (daily) not applied.
     Students who haven't bought a course see what is free (`widgets/free_lessons.dart`). Admin list rows open the videos or the lesson form.
+  - `0014` (students read and edit only their own profile and enrollments; only admins change `role`) applied on live 2026-12-31, all 11 checks passed.
   - "Forgot password?" is hidden until `feature_password_reset` is on in `app_config` (user's decision, 2026-12-31).
   - `0012` column names checked against the live schema in the backup.
   - **Before raising `min_supported_build`:** Android builds are numbered in the millions, Windows is 14, and both read the
