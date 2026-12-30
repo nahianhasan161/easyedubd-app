@@ -93,7 +93,7 @@ class _AppLifecycleHandlerState extends ConsumerState<AppLifecycleHandler>
 
     // Kick the cache-version poller immediately on resume. It self-skips
     // when offline and is debounced internally, so this is safe.
-    RealtimeCacheInvalidator.checkNow();
+    unawaited(RealtimeCacheInvalidator.checkNow());
 
     // If we're offline, don't try to re-verify the device or refetch data -
     // the cache is still valid. Just stay on the current screen.
@@ -137,7 +137,9 @@ class _AppLifecycleHandlerState extends ConsumerState<AppLifecycleHandler>
         break;
 
       case AppStartupState.unauthenticated:
-        router.go('/');
+        // Someone resetting their password leaves the app to read the
+        // code in their email; don't throw the form away on return.
+        if (router.state.uri.path != '/forgot-password') router.go('/');
         break;
 
       case AppStartupState.loading:

@@ -88,7 +88,7 @@ class FakeEnrollmentRepository extends EnrollmentRepository {
   Set<int> ids;
 
   @override
-  Future<Set<int>> getEnrolledCourseIds() async => Set<int>.from(ids);
+  Future<Set<int>> getEnrolledCourseIds({bool forceRefresh = false}) async => Set<int>.from(ids);
 }
 
 void main() {

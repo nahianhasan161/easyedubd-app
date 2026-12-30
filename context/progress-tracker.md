@@ -34,8 +34,8 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
 - Details TBD (ask). The user said "some bugs exist". The commit history points at:
   - Cache not invalidated by new data / stale lists after admin edits (`ecacaed`, `5190bb3`)
   - Admin update bugs (`5190bb3`, partly fixed in `9209ab7`)
-- Observation: pull-to-refresh / tab change doesn't call `RealtimeCacheInvalidator.checkNow()`, so only start and resume
-  check `cache_version` (see `features/cache-invalidation.md`).
+- Observation: tab change doesn't call `RealtimeCacheInvalidator.checkNow()`; start, resume and pull-to-refresh do
+  (see `features/cache-invalidation.md`).
 
 ## Next Up
 0. Platform rollout steps 1–5 in `context/features/platform-rollout.md` (apply 0011, deploy edge fn, release, raise min build, move paid lessons to VdoCipher).
@@ -62,6 +62,22 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
 - **Earlier:** device approval via a SECURITY DEFINER `verify_device` RPC; admin checks via `is_admin()` to avoid RLS recursion.
 
 ## Session Notes
+- **2026-12-31 (phase 1 fixes, branch `local-dev`, uncommitted, not released):** plan in `AI Edit/EEB/app-redesign/PHASES.md`.
+  - Live, downloads and payments are hidden until `app_config` has `feature_live` / `feature_downloads` / `feature_payments` = true
+    (payments also need a number). Missing table = hidden. Admin screens for them show once 0011 is applied (`platformReady`).
+    `0011` (still unapplied) now seeds these flags as false. Until then Enroll opens WhatsApp, like the released app.
+  - Forgot password: `/forgot-password`, email code + new password. **Before release:** the Supabase "Reset password" template must
+    contain `{{ .Token }}`, and custom SMTP must be set (the built-in sender is limited). Not tested with a real email.
+  - Profile → "Delete my account" opens a WhatsApp request; nothing is deleted by the app.
+  - Pull-to-refresh now calls `refreshFromServer`: version check + forced enrollment fetch. Before, it re-read the cached enrollments.
+  - "Check Again" on the device screen no longer goes through `/splash`. Admin student page has paging for devices and enrollments.
+  - Bell icon removed from the dashboard until notifications exist.
+  - Lesson player: the seek bar's Slider had no height, so it filled the whole video; the line sat in the middle and tapping
+    pause did a seek. Now 40 px high, with tests. Only in the new player (`15b9182`), never released.
+  - Paused video keeps its picture (students copy the board); controls fade after 3 s, a tap brings them back.
+  - Moving phone/email watermark removed from every player and from `vdocipher-otp` (user's decision). Don't add it back.
+  - Debug builds allow screenshots (user's request, for checking); release builds always block them.
+  - Untouched, need the user's decision: `price * 0.8`, expired enrollments still give access.
 - **2026-11-19 (platform foundation, branch `local-dev`, uncommitted):** this session researched Shikho-style features,
   YouTube policy, VdoCipher, BD payments and session limits, then built levels, DRM lessons + offline downloads, free and paid
   live classes, manual bKash/Nagad checkout + admin approval, force update, 1 phone + 1 PC device policy, one-device
@@ -114,7 +130,6 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
   - Admin "Add to Course" dialog: `enrollingId` was reset on every rebuild, so there was no spinner and a double tap could enroll twice.
   - Onboarding uses the computed `departmentValue`, so an empty value keeps the existing department.
   - `resolveAvatarUrl` is safe without Supabase init. Stale admin tests updated (confirm dialog, avatar finder, refresh deadlock).
-  - Still open: the admin user detail shows only page 1 of devices and enrollments (15 max).
 - **2026-11-19:** Branch flow `local-dev` (no Play) → `dev` (Play alpha) → `main` (production, manual upload).
   Commit `d6d200e` (workflows only). Not pushed yet.
 - **2026-11-19:** Created `CLAUDE.md` + `context/` docs. No code changes. Bugs left for later at the user's request.

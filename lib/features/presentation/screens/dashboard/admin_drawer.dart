@@ -1,3 +1,4 @@
+import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/core/providers/auth_notifier.dart';
 import 'package:easyedubd_app/features/presentation/screens/profile/profile_provider.dart';
 import 'package:easyedubd_app/shared/widgets/confirm_dialog.dart';
@@ -13,6 +14,7 @@ class AdminDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(currentProfileProvider);
     final isAdmin = ref.watch(isAdminProvider);
+    final config = ref.watch(appConfigProvider).value ?? AppConfig.defaults;
     final email = Supabase.instance.client.auth.currentUser?.email ?? '';
     final profile = profileAsync.value;
 
@@ -92,7 +94,8 @@ class AdminDrawer extends ConsumerWidget {
               router.push('/profile');
             },
           ),
-          ListTile(
+          if (config.liveEnabled)
+            ListTile(
             leading: const Icon(Icons.live_tv_outlined),
             title: const Text('Live Classes'),
             onTap: () {
@@ -101,7 +104,8 @@ class AdminDrawer extends ConsumerWidget {
               router.push('/live');
             },
           ),
-          ListTile(
+          if (config.downloadsEnabled)
+            ListTile(
             leading: const Icon(Icons.download_for_offline_outlined),
             title: const Text('Downloads'),
             onTap: () {
@@ -110,7 +114,8 @@ class AdminDrawer extends ConsumerWidget {
               router.push('/downloads');
             },
           ),
-          ListTile(
+          if (config.paymentsEnabled)
+            ListTile(
             leading: const Icon(Icons.receipt_long_outlined),
             title: const Text('My Payments'),
             onTap: () {
@@ -177,6 +182,7 @@ class AdminDrawer extends ConsumerWidget {
                 router.push('/admin/promotions');
               },
             ),
+            if (config.platformReady)
             ListTile(
               leading: const Icon(Icons.payments_outlined),
               title: const Text('Payment Requests'),
@@ -186,6 +192,7 @@ class AdminDrawer extends ConsumerWidget {
                 router.push('/admin/payments');
               },
             ),
+            if (config.platformReady)
             ListTile(
               leading: const Icon(Icons.podcasts_outlined),
               title: const Text('Live Class Management'),

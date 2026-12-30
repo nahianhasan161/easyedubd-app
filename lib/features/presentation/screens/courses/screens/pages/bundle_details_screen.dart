@@ -1,3 +1,5 @@
+import 'package:easyedubd_app/core/config/app_config.dart';
+import 'package:easyedubd_app/core/services/support_contact.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/course.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/bundle_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
@@ -8,17 +10,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-/// Same WhatsApp contact the course "Enroll Now" button uses.
-const _enrollWhatsApp = '8801628424161';
 
 class BundleDetailsScreen extends ConsumerWidget {
   const BundleDetailsScreen({super.key, required this.bundleId});
 
   final int bundleId;
 
-  Future<void> _enroll(BuildContext context, BundleDetails details) async {
+  Future<void> _enroll(
+    BuildContext context,
+    WidgetRef ref,
+    BundleDetails details,
+  ) async {
     final bundle = details.bundle;
     final price = bundle.price;
     await Posthog().capture(
@@ -30,8 +32,11 @@ class BundleDetailsScreen extends ConsumerWidget {
         'course_count': details.courses.length,
       },
     );
-    // Priced bundles go through manual checkout (bKash/Nagad + TrxID).
-    if (price != null && context.mounted) {
+    final config = await ref.read(appConfigProvider.future);
+    // Priced bundles go through manual checkout (bKash/Nagad + TrxID)
+    // once payments are switched on; until then, WhatsApp.
+    if (price != null && config.paymentsEnabled) {
+      if (!context.mounted) return;
       context.push(
         '/checkout',
         extra: CheckoutArgs(bundleId: bundle.id, title: bundle.title, amount: price),
@@ -39,10 +44,11 @@ class BundleDetailsScreen extends ConsumerWidget {
       return;
     }
     final priceText = price == null ? '' : ' Price: ${formatTaka(price)}';
-    final message = Uri.encodeComponent(
+    final opened = await openWhatsApp(
+      config.supportWhatsapp,
       'Hello, I want to enroll in the bundle "${bundle.title}".$priceText',
     );
-    await launchUrl(Uri.parse('https://wa.me/$_enrollWhatsApp?text=$message'));
+    if (!opened && context.mounted) context.push('/contact');
   }
 
   @override
@@ -233,7 +239,7 @@ class BundleDetailsScreen extends ConsumerWidget {
           floatingActionButton: owned || details.courses.isEmpty
               ? null
               : FloatingActionButton.extended(
-                  onPressed: () => _enroll(context, details),
+                  onPressed: () => _enroll(context, ref, details),
                   backgroundColor: const Color(0xFFE6A817),
                   icon: const Icon(Icons.shopping_cart_checkout, color: Colors.white),
                   label: Text(

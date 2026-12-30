@@ -121,7 +121,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   alignment: Alignment.centerLeft,
                   child: _buildProfileAvatar(profileAsync),
                 ),
-                // Right: contact + notifications buttons (opposite the avatar)
+                // Right: contact button (opposite the avatar). The bell returns
+                // when notifications exist; /notifications is an empty page.
                 Align(
                   alignment: Alignment.centerRight,
                   child: Padding(
@@ -137,20 +138,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 Theme.of(context).colorScheme.primary,
                             child: const Icon(
                               Icons.headset_mic_rounded,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () => context.push('/notifications'),
-                          child: CircleAvatar(
-                            radius: 18,
-                            backgroundColor:
-                                Theme.of(context).colorScheme.primary,
-                            child: const Icon(
-                              Icons.notifications,
                               size: 18,
                               color: Colors.white,
                             ),

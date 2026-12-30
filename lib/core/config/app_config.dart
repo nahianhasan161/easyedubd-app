@@ -40,6 +40,20 @@ class AppConfig {
   final bool singlePlayback;
   final int offlineRentalDays;
 
+  /// Student-facing features stay hidden until the server turns them on
+  /// (`feature_*` rows). Missing table or row = off.
+  final bool liveEnabled;
+  final bool downloadsEnabled;
+  final bool _paymentsFlag;
+
+  /// True once migration 0011 is applied (its config rows exist). Admins
+  /// then see the management screens, even before students get the feature.
+  final bool platformReady;
+
+  /// In-app checkout needs the flag and a number to send money to;
+  /// otherwise enrolling goes through WhatsApp.
+  bool get paymentsEnabled => _paymentsFlag && paymentMethods.isNotEmpty;
+
   const AppConfig({
     this.minSupportedBuild = 0,
     this.latestBuild = 0,
@@ -49,7 +63,11 @@ class AppConfig {
     this.supportWhatsapp = '8801628424161',
     this.singlePlayback = true,
     this.offlineRentalDays = 7,
-  });
+    this.liveEnabled = false,
+    this.downloadsEnabled = false,
+    bool paymentsEnabled = false,
+    this.platformReady = false,
+  }) : _paymentsFlag = paymentsEnabled;
 
   static const defaults = AppConfig();
 
@@ -78,6 +96,10 @@ class AppConfig {
           defaults.supportWhatsapp,
       singlePlayback: asBool(m['single_playback'], true),
       offlineRentalDays: asInt(m['offline_rental_days'], 7),
+      liveEnabled: asBool(m['feature_live'], false),
+      downloadsEnabled: asBool(m['feature_downloads'], false),
+      paymentsEnabled: asBool(m['feature_payments'], false),
+      platformReady: m.isNotEmpty,
     );
   }
 }

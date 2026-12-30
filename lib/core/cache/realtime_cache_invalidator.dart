@@ -67,7 +67,7 @@ class RealtimeCacheInvalidator {
       StreamController<void>.broadcast();
 
   static bool _started = false;
-  static bool _checking = false;
+  static Future<void>? _inFlight;
   static int _lastSeenVersion = 0;
 
   /// Stream that fires whenever any cache is invalidated.
@@ -101,12 +101,16 @@ class RealtimeCacheInvalidator {
   /// - Tab change in the dashboard
   /// - `RouteAware.didPopNext` (coming back from a detail page)
   /// - Connectivity change (offline → online)
+  /// - Pull-to-refresh
   ///
-  /// No-op if a check is already in flight or the service hasn't been
-  /// started yet.
-  static void checkNow() {
-    if (!_started) return;
-    unawaited(_checkSafely());
+  /// Joins a check that is already in flight. No-op if the service hasn't
+  /// been started yet.
+  ///
+  /// The returned future completes when the check is done, so
+  /// pull-to-refresh can wait for it. Other callers can ignore it.
+  static Future<void> checkNow() {
+    if (!_started) return Future.value();
+    return _checkSafely();
   }
 
   /// Wipe the local course + enrollment caches and emit on the
@@ -134,16 +138,15 @@ class RealtimeCacheInvalidator {
     }
   }
 
-  static Future<void> _checkSafely() async {
-    if (_checking) return;
-    _checking = true;
+  static Future<void> _checkSafely() =>
+      _inFlight ??= _runCheck().whenComplete(() => _inFlight = null);
+
+  static Future<void> _runCheck() async {
     try {
       await _checkOnce();
     } catch (_) {
       // Network or permission errors are expected (offline / cold start).
       // The next lifecycle event will try again.
-    } finally {
-      _checking = false;
     }
   }
 

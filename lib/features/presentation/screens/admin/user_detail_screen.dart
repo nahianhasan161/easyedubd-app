@@ -9,6 +9,7 @@ import 'package:easyedubd_app/features/presentation/screens/courses/models/profi
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/profile/profile_provider.dart';
 import 'package:easyedubd_app/shared/widgets/confirm_dialog.dart';
+import 'package:easyedubd_app/shared/widgets/pagination_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -168,19 +169,28 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-class _DevicesTab extends ConsumerWidget {
+class _DevicesTab extends ConsumerStatefulWidget {
   const _DevicesTab({required this.userId});
 
   final String userId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final devicesAsync = ref.watch(userDevicesProvider(DevicesQuery(userId: userId, page: 1)));
+  ConsumerState<_DevicesTab> createState() => _DevicesTabState();
+}
+
+class _DevicesTabState extends ConsumerState<_DevicesTab> {
+  int _page = 1;
+
+  String get userId => widget.userId;
+
+  @override
+  Widget build(BuildContext context) {
+    final devicesAsync = ref.watch(userDevicesProvider(DevicesQuery(userId: userId, page: _page)));
 
     return RefreshIndicator(
       onRefresh: () async {
-        ref.invalidate(userDevicesProvider(DevicesQuery(userId: userId, page: 1)));
-        await ref.read(userDevicesProvider(DevicesQuery(userId: userId, page: 1)).future);
+        ref.invalidate(userDevicesProvider(DevicesQuery(userId: userId, page: _page)));
+        await ref.read(userDevicesProvider(DevicesQuery(userId: userId, page: _page)).future);
       },
       child: devicesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -198,8 +208,8 @@ class _DevicesTab extends ConsumerWidget {
                     const SizedBox(height: 20),
                     FilledButton.icon(
                       onPressed: () async {
-                        ref.invalidate(userDevicesProvider(DevicesQuery(userId: userId, page: 1)));
-                        await ref.read(userDevicesProvider(DevicesQuery(userId: userId, page: 1)).future);
+                        ref.invalidate(userDevicesProvider(DevicesQuery(userId: userId, page: _page)));
+                        await ref.read(userDevicesProvider(DevicesQuery(userId: userId, page: _page)).future);
                       },
                       icon: const Icon(Icons.refresh),
                       label: const Text('Retry'),
@@ -217,7 +227,7 @@ class _DevicesTab extends ConsumerWidget {
             );
           }
 
-          return ListView.separated(
+          final list = ListView.separated(
             padding: const EdgeInsets.all(12),
             itemCount: page.items.length,
             separatorBuilder: (_, _) => const Divider(height: 1),
@@ -322,7 +332,7 @@ class _DevicesTab extends ConsumerWidget {
                           adminId: adminId,
                           revokedAt: revokedAt,
                         ).then((_) {
-                          ref.invalidate(userDevicesProvider(DevicesQuery(userId: userId, page: 1)));
+                          ref.invalidate(userDevicesProvider(DevicesQuery(userId: userId, page: _page)));
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text('Device set to ${selected.name}')),
                           );
@@ -339,16 +349,39 @@ class _DevicesTab extends ConsumerWidget {
               );
             },
           );
+          if (page.totalPages <= 1) return list;
+          return Column(
+            children: [
+              Expanded(child: list),
+              PaginationBar(
+                page: page.page,
+                totalPages: page.totalPages,
+                total: page.total,
+                start: page.start,
+                end: page.end,
+                onPageChanged: (p) => setState(() => _page = p),
+              ),
+            ],
+          );
         },
       ),
     );
   }
 }
 
-class _EnrollmentsTab extends ConsumerWidget {
+class _EnrollmentsTab extends ConsumerStatefulWidget {
   const _EnrollmentsTab({required this.userId});
 
   final String userId;
+
+  @override
+  ConsumerState<_EnrollmentsTab> createState() => _EnrollmentsTabState();
+}
+
+class _EnrollmentsTabState extends ConsumerState<_EnrollmentsTab> {
+  int _page = 1;
+
+  String get userId => widget.userId;
 
   Future<void> _showAddMenu(BuildContext context, WidgetRef ref) async {
     final choice = await showModalBottomSheet<String>(
@@ -435,9 +468,7 @@ class _EnrollmentsTab extends ConsumerWidget {
                                   .read(adminBundleRepositoryProvider)
                                   .enrollUser(profileId: userId, bundleId: bundle.id);
                               await refreshStudentCourseCaches(ref);
-                              ref.invalidate(enrollmentsProvider(
-                                EnrollmentsQuery(page: 1, profileId: userId),
-                              ));
+                              _showNewest();
                               if (dialogContext.mounted) {
                                 ScaffoldMessenger.of(dialogContext).showSnackBar(
                                   SnackBar(content: Text('Added to ${bundle.title}')),
@@ -593,6 +624,7 @@ class _EnrollmentsTab extends ConsumerWidget {
                                       }
 
                                       await refreshStudentCourseCaches(ref);
+                                      _showNewest();
 
                                       setDialogState(() {
                                         enrollingId = null;
@@ -636,7 +668,7 @@ class _EnrollmentsTab extends ConsumerWidget {
     );
   }
 
-  Future<void> _removeEnrollment(BuildContext context, WidgetRef ref, int enrollmentId) async {
+  Future<void> _removeEnrollment(BuildContext context, WidgetRef ref, int enrollmentId, {required bool wasLastOnPage}) async {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Remove Enrollment',
@@ -650,7 +682,10 @@ class _EnrollmentsTab extends ConsumerWidget {
       await ref
           .read(adminCourseRepositoryProvider)
           .removeEnrollment(enrollmentId);
-      ref.invalidate(enrollmentsProvider(EnrollmentsQuery(page: 1, profileId: userId)));
+      // Removing the last row of a page would leave us past the end.
+      if (wasLastOnPage && _page > 1 && mounted) setState(() => _page--);
+      // Later rows shift up, so every loaded page is stale.
+      ref.invalidate(enrollmentsProvider);
       await refreshStudentCourseCaches(ref);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -669,15 +704,35 @@ class _EnrollmentsTab extends ConsumerWidget {
     }
   }
 
+  /// New enrollments sort first, so go to page 1 and reload.
+  void _showNewest() {
+    if (!mounted) return;
+    setState(() => _page = 1);
+    ref.invalidate(enrollmentsProvider);
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final enrollmentsAsync = ref.watch(
       enrollmentsProvider(
-        EnrollmentsQuery(page: 1, profileId: userId),
+        EnrollmentsQuery(page: _page, profileId: userId),
       ),
     );
 
+    final current = enrollmentsAsync.value;
+
     return Scaffold(
+      // Below the button, so "Enroll" never covers the arrows.
+      bottomNavigationBar: current == null || current.totalPages <= 1
+          ? null
+          : PaginationBar(
+              page: current.page,
+              totalPages: current.totalPages,
+              total: current.total,
+              start: current.start,
+              end: current.end,
+              onPageChanged: (p) => setState(() => _page = p),
+            ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddMenu(context, ref),
         icon: const Icon(Icons.add),
@@ -685,8 +740,8 @@ class _EnrollmentsTab extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          ref.invalidate(enrollmentsProvider(EnrollmentsQuery(page: 1, profileId: userId)));
-          await ref.read(enrollmentsProvider(EnrollmentsQuery(page: 1, profileId: userId)).future);
+          ref.invalidate(enrollmentsProvider(EnrollmentsQuery(page: _page, profileId: userId)));
+          await ref.read(enrollmentsProvider(EnrollmentsQuery(page: _page, profileId: userId)).future);
         },
         child: enrollmentsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -704,8 +759,8 @@ class _EnrollmentsTab extends ConsumerWidget {
                       const SizedBox(height: 20),
                       FilledButton.icon(
                         onPressed: () async {
-                          ref.invalidate(enrollmentsProvider(EnrollmentsQuery(page: 1, profileId: userId)));
-                          await ref.read(enrollmentsProvider(EnrollmentsQuery(page: 1, profileId: userId)).future);
+                          ref.invalidate(enrollmentsProvider(EnrollmentsQuery(page: _page, profileId: userId)));
+                          await ref.read(enrollmentsProvider(EnrollmentsQuery(page: _page, profileId: userId)).future);
                         },
                         icon: const Icon(Icons.refresh),
                         label: const Text('Retry'),
@@ -753,7 +808,12 @@ class _EnrollmentsTab extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        onPressed: () => _removeEnrollment(context, ref, enrollment.id),
+                        onPressed: () => _removeEnrollment(
+                          context,
+                          ref,
+                          enrollment.id,
+                          wasLastOnPage: page.items.length == 1,
+                        ),
                         icon: const Icon(Icons.delete_outline, color: Colors.red),
                         tooltip: 'Remove enrollment',
                       ),

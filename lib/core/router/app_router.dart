@@ -12,6 +12,7 @@ import 'package:easyedubd_app/features/presentation/screens/dashboard/dashboard_
 import 'package:easyedubd_app/features/presentation/screens/device_status/device_blocked_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/device_status/device_pending_screen.dart';
 
+import 'package:easyedubd_app/features/presentation/screens/login/forgot_password_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/login/login_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/onboarding/onboarding_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/onboarding/onboarding_screen.dart';
@@ -140,6 +141,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ? null
                   : '/onboarding';
             }
+            if (state.matchedLocation == '/forgot-password') return null;
             return state.matchedLocation != '/' ? '/' : null;
           },
         );
@@ -159,7 +161,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return '/profile-onboarding';
 
         case AppStartupState.authenticated:
-          final publicAuthRoutes = {'/', '/splash', '/onboarding', '/profile-onboarding'};
+          final publicAuthRoutes = {
+            '/',
+            '/splash',
+            '/onboarding',
+            '/profile-onboarding',
+            '/forgot-password',
+          };
 
           if (publicAuthRoutes.contains(state.matchedLocation)) {
             return '/dashboard';
@@ -197,6 +205,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(path: '/', builder: (context, state) => const LoginScreen()),
+
+      GoRoute(
+        name: 'forgot-password',
+        path: '/forgot-password',
+        builder: (context, state) => ForgotPasswordScreen(
+          initialEmail: state.extra is String ? state.extra as String : '',
+        ),
+      ),
 
       /// Pending device approval
       GoRoute(

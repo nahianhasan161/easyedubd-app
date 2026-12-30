@@ -84,6 +84,27 @@ Future<Set<int>> _loadEnrolledCourseIds(Ref ref) async {
   }
 }
 
+/// Pull-to-refresh: asks the server whether content changed (and wipes the
+/// stale local copy if so), then re-reads this user's enrollments. Offline
+/// or on error everything cached stays as it is. Never throws.
+Future<void> refreshFromServer(WidgetRef ref) async {
+  if (!ref.read(isOfflineProvider)) {
+    try {
+      await RealtimeCacheInvalidator.checkNow()
+          .timeout(const Duration(seconds: 5));
+      if (!ref.context.mounted) return;
+      await ref
+          .read(enrollmentRepositoryProvider)
+          .getEnrolledCourseIds(forceRefresh: true);
+    } catch (_) {
+      // Keep showing what we have.
+    }
+  }
+  if (!ref.context.mounted) return;
+  ref.invalidate(enrolledCourseIdsProvider);
+  await ref.read(enrolledCourseIdsProvider.future);
+}
+
 Future<void> refreshStudentCourseCaches(WidgetRef ref) async {
   // Don't invalidate the course list providers directly here. Doing so
   // can throw "tried to rebuild NotifierProvider multiple times in the

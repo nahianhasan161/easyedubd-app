@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 import 'package:easyedubd_app/features/presentation/screens/levels/level_courses_screen.dart';
+import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/core/network/connectivity_provider.dart';
 import 'package:easyedubd_app/core/progress/watch_history.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/bundle_provider.dart';
@@ -168,7 +169,10 @@ class _DashboardTabScreenState extends ConsumerState<DashboardTabScreen> {
   }
 
   Future<void> _handleRefresh() async {
-    ref.invalidate(enrolledCourseIdsProvider);
+    // Real server check (content version + this user's enrollments).
+    // Invalidating the provider alone only re-read the local copy.
+    await refreshFromServer(ref);
+    if (!mounted) return;
     final watchSync = ref.read(watchHistoryProvider.notifier).refresh();
     final bundlesSync = refreshBundles(ref);
     // Await the enrollment future so the My Courses slider has the
@@ -374,11 +378,18 @@ class _OfflineBanner extends StatelessWidget {
 
 
 /// Live classes, downloads and payments, one tap from the dashboard.
-class _QuickActions extends StatelessWidget {
+/// Each one shows only after the server switches it on; none = no row.
+class _QuickActions extends ConsumerWidget {
   const _QuickActions();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final config = ref.watch(appConfigProvider).value ?? AppConfig.defaults;
+    if (!config.liveEnabled &&
+        !config.downloadsEnabled &&
+        !config.paymentsEnabled) {
+      return const SizedBox.shrink();
+    }
     Widget action(IconData icon, String label, String route, Color color) {
       return Expanded(
         child: InkWell(
@@ -411,9 +422,12 @@ class _QuickActions extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       child: Row(
         children: [
-          action(Icons.live_tv, 'Live Class', '/live', Colors.red),
-          action(Icons.download_for_offline, 'Downloads', '/downloads', Colors.deepPurple),
-          action(Icons.receipt_long, 'Payments', '/payments', Colors.teal),
+          if (config.liveEnabled)
+            action(Icons.live_tv, 'Live Class', '/live', Colors.red),
+          if (config.downloadsEnabled)
+            action(Icons.download_for_offline, 'Downloads', '/downloads', Colors.deepPurple),
+          if (config.paymentsEnabled)
+            action(Icons.receipt_long, 'Payments', '/payments', Colors.teal),
         ],
       ),
     );

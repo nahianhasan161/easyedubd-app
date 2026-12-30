@@ -43,12 +43,14 @@ class DevicePendingScreen extends ConsumerWidget {
                 ),
 
                 const SizedBox(height: 40),
-                // TODO: Not Redirecting to dashboard after approval. Need to check if the device is approved or not and then redirect to dashboard.
                 FilledButton.icon(
                   onPressed: () async {
+                    // Not `initialize()`: that goes through a loading state,
+                    // the router moves to /splash, and this screen is gone
+                    // before it can show the answer or navigate.
                     final result = await ref
                         .read(startupProvider.notifier)
-                        .initialize();
+                        .recheckOnResume();
 
                     debugPrint("Check Again result: $result");
 

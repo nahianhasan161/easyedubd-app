@@ -8,7 +8,9 @@ class EnrollmentRepository {
 
   EnrollmentRepository(this._supabase);
 
-  Future<Set<int>> getEnrolledCourseIds() async {
+  /// Cache first. [forceRefresh] always asks the server; the cached copy
+  /// is replaced only when that succeeds, so it survives a failed refresh.
+  Future<Set<int>> getEnrolledCourseIds({bool forceRefresh = false}) async {
     final user = _supabase.auth.currentUser;
 
     if (user == null) return {};
@@ -16,7 +18,8 @@ class EnrollmentRepository {
     final cacheKey = CacheService.enrollmentKey(user.id);
 
     // Try cache first - this is critical for offline mode.
-    final cached = CacheService.getEnrollment(cacheKey);
+    final cached =
+        forceRefresh ? null : CacheService.getEnrollment(cacheKey);
     if (cached != null) {
       try {
         final normalized = CacheService.normalize(cached) as List;

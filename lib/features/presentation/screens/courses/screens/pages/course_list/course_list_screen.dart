@@ -389,14 +389,10 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> with RouteA
     // course is covered by a bundle the user is in). We then wait for the
     // freshest value to land before the force-refetch so the filter uses
     // up-to-date data.
-    ref.invalidate(enrolledCourseIdsProvider);
-    try {
-      await ref.read(enrolledCourseIdsProvider.future);
-    } catch (_) {
-      // If the network call fails (offline, timeout) we still proceed with
-      // whatever enrollment data is currently in state — the catch in
-      // _fetchPage will keep the existing list visible.
-    }
+    // `refreshFromServer` never throws: offline or on a timeout we proceed
+    // with the enrollment data we already have.
+    await refreshFromServer(ref);
+    if (!mounted) return;
 
     await ref
         .read(courseListProvider(widget.enrolledOnly).notifier)

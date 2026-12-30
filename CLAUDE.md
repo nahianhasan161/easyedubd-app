@@ -12,6 +12,7 @@ paid or free YouTube-hosted course lessons. Content and auth come from Supabase.
   - `context/ui-context.md`: theme, colours, radii, icons (before any UI work)
   - `context/ai-workflow-rules.md`: scoping, what to ask before, definition of done
   - `context/features/cache-invalidation.md`: before touching Hive cache, `cache_version`, lifecycle refresh
+- **Redesign, new features, competitor comparison:** start at `/Volumes/T-CREATE SSD/AI Edit/EEB/app-redesign/README.md` (short index; read only the file it points to, don't redo the research).
 - Update `context/progress-tracker.md` after meaningful work.
 
 ## Stack

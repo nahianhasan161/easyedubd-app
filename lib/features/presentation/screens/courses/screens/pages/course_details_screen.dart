@@ -1,7 +1,9 @@
 import 'package:easyedubd_app/core/progress/lesson_progress.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/lesson_player.dart';
 import 'package:easyedubd_app/core/providers/course_provider.dart';
+import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/core/services/course_access_service.dart';
+import 'package:easyedubd_app/core/services/support_contact.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/bundle_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/providers/course_provider.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/course.dart';
@@ -109,7 +111,12 @@ class CourseDetailsScreen extends ConsumerWidget {
             ),
           ),
           body: RefreshIndicator(
-            onRefresh: () => refreshCourseById(ref, courseId),
+            onRefresh: () async {
+              // Also re-check access, so a course the admin just gave the
+              // student unlocks on pull.
+              await refreshFromServer(ref);
+              if (context.mounted) await refreshCourseById(ref, courseId);
+            },
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
@@ -372,6 +379,16 @@ class CourseDetailsScreen extends ConsumerWidget {
                     final offerPrice = double.parse(
                       (course.price! * 0.8).toStringAsFixed(0),
                     );
+                    final config = await ref.read(appConfigProvider.future);
+                    if (!config.paymentsEnabled) {
+                      final opened = await openWhatsApp(
+                        config.supportWhatsapp,
+                        'Hello, I want to enroll in ${course.title}. '
+                        'Price: ৳${offerPrice.toStringAsFixed(0)}',
+                      );
+                      if (!opened && context.mounted) context.push('/contact');
+                      return;
+                    }
                     if (!context.mounted) return;
                     context.push(
                       '/checkout',

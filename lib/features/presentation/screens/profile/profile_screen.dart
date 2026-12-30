@@ -1,4 +1,5 @@
 import 'package:easyedubd_app/features/presentation/screens/courses/models/profile.dart';
+import 'package:easyedubd_app/features/presentation/screens/profile/delete_account.dart';
 import 'package:easyedubd_app/features/presentation/screens/profile/profile_avatar.dart';
 import 'package:easyedubd_app/features/presentation/screens/profile/profile_provider.dart';
 import 'package:flutter/material.dart';
@@ -347,6 +348,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 24),
+                  TextButton.icon(
+                    onPressed: () => requestAccountDeletion(
+                      context,
+                      ref,
+                      email: _emailController.text.trim(),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    icon: const Icon(Icons.person_remove_outlined),
+                    label: const Text('Delete my account'),
+                  ),
                 ],
               ),
             ),

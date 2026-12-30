@@ -40,6 +40,10 @@ insert into public.app_config (key, value) values
   ('min_supported_build', '0'::jsonb),
   ('latest_build', '0'::jsonb),
   ('update_url', '"https://play.google.com/store/apps/details?id=com.easyeducationbd.app"'::jsonb),
+  -- Student features, hidden until switched to true (one at a time).
+  ('feature_live', 'false'::jsonb),
+  ('feature_payments', 'false'::jsonb),
+  ('feature_downloads', 'false'::jsonb),
   -- Manual payment: numbers students send money to.
   ('payment_methods', '[
      {"id":"bkash","name":"bKash","number":"","type":"Personal"},
