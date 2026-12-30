@@ -77,6 +77,16 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
   - Paused video keeps its picture (students copy the board); controls fade after 3 s, a tap brings them back.
   - Moving phone/email watermark removed from every player and from `vdocipher-otp` (user's decision). Don't add it back.
   - Debug builds allow screenshots (user's request, for checking); release builds always block them.
+  - **Public YouTube lessons open for everyone** (2026-12-31, server part live, app part unreleased): migrations `0012` (columns, state) and `0013`
+    (daily job, needs the project ref), edge function `youtube-public-sync` (needs `YOUTUBE_API_KEY`, deploy with
+    `--no-verify-jwt`), admin page `/admin/public-lessons`. Off until an admin has seen the list and switches it on.
+    `Lesson.isOpenToAll` is the one check; `LessonPlayer.hasFullAccess` stops a free lesson leading into locked ones.
+    Rules test: `node --test supabase/functions/youtube-public-sync/logic.test.ts`. First live check: 202 public, 3 with a public copy, 30 not found. `0013` (daily) not applied.
+    Students who haven't bought a course see what is free (`widgets/free_lessons.dart`). Admin list rows open the videos or the lesson form.
+  - "Forgot password?" is hidden until `feature_password_reset` is on in `app_config` (user's decision, 2026-12-31).
+  - `0012` column names checked against the live schema in the backup.
+  - **Before raising `min_supported_build`:** Android builds are numbered in the millions, Windows is 14, and both read the
+    same value, so Windows users would be locked out. Split it first.
   - Untouched, need the user's decision: `price * 0.8`, expired enrollments still give access.
 - **2026-11-19 (platform foundation, branch `local-dev`, uncommitted):** this session researched Shikho-style features,
   YouTube policy, VdoCipher, BD payments and session limits, then built levels, DRM lessons + offline downloads, free and paid

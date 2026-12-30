@@ -44,6 +44,9 @@ class AppConfig {
   /// (`feature_*` rows). Missing table or row = off.
   final bool liveEnabled;
   final bool downloadsEnabled;
+
+  /// Needs the code in Supabase's "Reset password" email template first.
+  final bool passwordResetEnabled;
   final bool _paymentsFlag;
 
   /// True once migration 0011 is applied (its config rows exist). Admins
@@ -65,6 +68,7 @@ class AppConfig {
     this.offlineRentalDays = 7,
     this.liveEnabled = false,
     this.downloadsEnabled = false,
+    this.passwordResetEnabled = false,
     bool paymentsEnabled = false,
     this.platformReady = false,
   }) : _paymentsFlag = paymentsEnabled;
@@ -98,6 +102,7 @@ class AppConfig {
       offlineRentalDays: asInt(m['offline_rental_days'], 7),
       liveEnabled: asBool(m['feature_live'], false),
       downloadsEnabled: asBool(m['feature_downloads'], false),
+      passwordResetEnabled: asBool(m['feature_password_reset'], false),
       paymentsEnabled: asBool(m['feature_payments'], false),
       platformReady: m.isNotEmpty,
     );

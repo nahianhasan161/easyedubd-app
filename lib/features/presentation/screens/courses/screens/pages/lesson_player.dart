@@ -11,10 +11,31 @@ import 'package:go_router/go_router.dart';
 import 'package:easyedubd_app/shared/widgets/secure_youtube_player.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/lessons.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/chapter.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/widgets/free_lessons.dart';
 import 'package:easyedubd_app/core/progress/lesson_progress.dart';
 import 'package:easyedubd_app/core/progress/watch_history.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/models/course.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Shown when a lesson needs an enrollment.
+void showLockedLessonDialog(BuildContext context) {
+  showDialog(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Locked Lesson'),
+      content: const Text(
+        'You have not bought this course. Please enroll in the course or '
+        'bundle to open this lesson. Lessons marked FREE need no purchase.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
 
 class LessonPlayerArgs {
   final String title;
@@ -30,6 +51,11 @@ class LessonPlayerArgs {
   /// Where playback starts (resume from "Continue watching").
   final Duration startAt;
 
+  /// The viewer may open every lesson of the course (enrolled, or a free
+  /// course). When false, only lessons that are open to all can be opened
+  /// from inside the player.
+  final bool hasFullAccess;
+
   const LessonPlayerArgs({
     required this.title,
     this.courseId,
@@ -41,6 +67,7 @@ class LessonPlayerArgs {
     this.previousChapter,
     this.nextChapter,
     this.startAt = Duration.zero,
+    this.hasFullAccess = false,
   });
 
   /// Args for [lesson] in chapter [chapterIndex] of [course], with the
@@ -49,6 +76,7 @@ class LessonPlayerArgs {
     required Course course,
     required int chapterIndex,
     required Lesson lesson,
+    required bool hasFullAccess,
     Duration startAt = Duration.zero,
   }) {
     final chapters = course.chapters;
@@ -67,6 +95,7 @@ class LessonPlayerArgs {
       previousChapter: navAt(chapterIndex - 1),
       nextChapter: navAt(chapterIndex + 1),
       startAt: startAt,
+      hasFullAccess: hasFullAccess,
     );
   }
 }
@@ -89,6 +118,7 @@ class LessonPlayer extends ConsumerStatefulWidget {
   final ChapterNav? previousChapter;
   final ChapterNav? nextChapter;
   final Duration startAt;
+  final bool hasFullAccess;
 
   const LessonPlayer({
     super.key,
@@ -103,6 +133,7 @@ class LessonPlayer extends ConsumerStatefulWidget {
     this.previousChapter,
     this.nextChapter,
     this.startAt = Duration.zero,
+    this.hasFullAccess = false,
   });
 
   @override
@@ -342,7 +373,19 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
     return (previous: previous, next: next);
   }
 
+  /// Playing only because the lesson is free, not because of an enrollment.
+  bool get _isFreeWithoutBuying =>
+      !widget.hasFullAccess &&
+      (widget.lessonsInChapter ?? const <Lesson>[])
+          .any((l) => l.id == widget.lessonId && l.isOpenToAll);
+
+  bool _canOpen(Lesson lesson) => widget.hasFullAccess || lesson.isOpenToAll;
+
   void _switchToLesson(Lesson lesson) {
+    if (!_canOpen(lesson)) {
+      showLockedLessonDialog(context);
+      return;
+    }
     if (lesson.isDrm) {
       context.replace(
         '/drm-lesson',
@@ -410,6 +453,7 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
       previousChapter: nav.previous,
       nextChapter: nav.next,
       startAt: startAt,
+      hasFullAccess: widget.hasFullAccess,
     );
 
     if (mounted) {
@@ -425,8 +469,11 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
       orElse: () => widget.allChapters!.first,
     );
 
+    if (targetChapter.lessons.isEmpty) return;
+
+    // First lesson with a video that this viewer may open.
     final targetLesson = targetChapter.lessons.firstWhere(
-      (l) => l.hasVideo,
+      (l) => l.hasVideo && _canOpen(l),
       orElse: () => targetChapter.lessons.first,
     );
 
@@ -640,6 +687,11 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
                   child: playerArea,
                 ),
                 if (!fullscreen) ...[
+                  if (_isFreeWithoutBuying)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: FreeLessonsNotice.lesson(),
+                    ),
                   if (widget.chapterTitle != null)
                     Container(
                       width: double.infinity,
@@ -797,7 +849,9 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
                                       ? Icons.check
                                       : isCurrent
                                       ? Icons.volume_up
-                                      : Icons.play_arrow,
+                                      : _canOpen(lesson)
+                                      ? Icons.play_arrow
+                                      : Icons.lock_rounded,
                                   size: 16,
                                   color: (isCurrent || effectiveComplete)
                                       ? Colors.white
@@ -817,8 +871,16 @@ class _LessonPlayerState extends ConsumerState<LessonPlayer> {
                                       : null,
                                 ),
                               ),
-                              subtitle: Text(
-                                '${lesson.duration.inMinutes} min',
+                              subtitle: Row(
+                                children: [
+                                  Text('${lesson.duration.inMinutes} min'),
+                                  if (!widget.hasFullAccess &&
+                                      lesson.isOpenToAll &&
+                                      lesson.hasVideo) ...[
+                                    const SizedBox(width: 8),
+                                    const FreeTag(),
+                                  ],
+                                ],
                               ),
                               trailing: isCurrent
                                   ? Icon(

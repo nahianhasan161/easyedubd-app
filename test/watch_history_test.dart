@@ -23,12 +23,13 @@ WatchEntry entry(
       updatedAt: DateTime(2026, 11, 19, 12).subtract(Duration(minutes: minutesAgo)),
     );
 
-Lesson lesson(String id, {String video = 'dQw4w9WgXcQ'}) => Lesson(
+Lesson lesson(String id, {String video = 'dQw4w9WgXcQ', bool public = false}) => Lesson(
       id: id,
       title: 'Lesson $id',
       description: '',
       videoId: video,
       duration: const Duration(minutes: 10),
+      isYoutubePublic: public,
     );
 
 Course course(int id, List<List<Lesson>> chapters, {bool free = true}) => Course(
@@ -187,6 +188,25 @@ void main() {
     });
   });
 
+  test('without an enrollment only lessons open to all continue', () {
+    final paid = course(5, [
+      [lesson('open', public: true), lesson('locked'), lesson('open2', public: true)],
+    ], free: false);
+    List<ContinueItem> itemsFor(WatchEntry e) => resolveContinueItems(
+          history: [e],
+          coursesById: {5: paid},
+          enrolledCourseIds: {},
+        );
+
+    expect(itemsFor(entry('locked', courseId: 5)), isEmpty);
+    final open = itemsFor(entry('open', courseId: 5)).single;
+    expect(open.lesson.id, 'open');
+    expect(open.hasFullAccess, isFalse);
+    // Finished: the next card skips the locked lesson.
+    final next = itemsFor(entry('open', courseId: 5, pos: 600, dur: 600)).single;
+    expect(next.lesson.id, 'open2');
+  });
+
   test('LessonPlayerArgs.forLesson fills chapter navigation', () {
     final c = course(1, [
       [lesson('a')],
@@ -197,6 +217,7 @@ void main() {
       course: c,
       chapterIndex: 1,
       lesson: c.chapters[1].lessons.first,
+      hasFullAccess: true,
       startAt: const Duration(seconds: 30),
     );
     expect(args.lessonId, 'b');

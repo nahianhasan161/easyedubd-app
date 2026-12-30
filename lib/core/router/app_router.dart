@@ -36,6 +36,7 @@ import 'package:easyedubd_app/features/presentation/screens/settings/contact_scr
 import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/live_class_management_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/admin/payment_requests_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/admin/public_lessons_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/drm_lesson_player.dart';
 import 'package:easyedubd_app/features/presentation/screens/downloads/downloads_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/levels/level_courses_screen.dart';
@@ -284,6 +285,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               previousChapter: extra.previousChapter,
               nextChapter: extra.nextChapter,
               startAt: extra.startAt,
+              hasFullAccess: extra.hasFullAccess,
             );
           }
           final title = extra as String?;
@@ -385,6 +387,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'admin-live-classes',
         path: '/admin/live-classes',
         builder: (context, state) => const AdminLiveClassManagementScreen(),
+      ),
+
+      GoRoute(
+        name: 'admin-public-lessons',
+        path: '/admin/public-lessons',
+        builder: (context, state) => const PublicLessonsScreen(),
       ),
 
       GoRoute(
@@ -520,6 +528,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             courseId: courseId,
             chapterId: chapterId,
             chapterTitle: chapterTitle,
+            openLessonId:
+                int.tryParse(state.uri.queryParameters['lesson'] ?? ''),
           );
         },
       ),

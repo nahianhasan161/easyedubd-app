@@ -1,3 +1,4 @@
+import 'package:easyedubd_app/core/config/app_config.dart';
 import 'package:easyedubd_app/core/network/connectivity_provider.dart';
 import 'package:easyedubd_app/core/providers/auth_notifier.dart';
 import 'package:easyedubd_app/core/startup/startup_controller.dart';
@@ -124,6 +125,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.watch(authControllerProvider);
     final isLoading = authState.isLoading;
     final isOffline = ref.watch(isOfflineProvider);
+    final canResetPassword =
+        ref.watch(appConfigProvider).value?.passwordResetEnabled ?? false;
 
     return Scaffold(
       body: SafeArea(
@@ -264,19 +267,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         return null;
                       },
                     ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: isLoading
-                            ? null
-                            : () => context.push(
-                                  '/forgot-password',
-                                  extra: _emailController.text.trim(),
-                                ),
-                        child: const Text('Forgot password?'),
+                    if (canResetPassword)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: isLoading
+                              ? null
+                              : () => context.push(
+                                    '/forgot-password',
+                                    extra: _emailController.text.trim(),
+                                  ),
+                          child: const Text('Forgot password?'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
+                    SizedBox(height: canResetPassword ? 8 : 24),
 
                     // Login button / loading
                     SizedBox(

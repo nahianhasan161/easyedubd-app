@@ -21,6 +21,10 @@ class Lesson {
   /// Watchable without enrolling (sample lesson of a paid course).
   final bool isFreePreview;
 
+  /// The lesson's video is public on YouTube, so it's open to everyone.
+  /// Kept up to date by the youtube-public-sync edge function (0012).
+  final bool isYoutubePublic;
+
   const Lesson({
     required this.id,
     required this.title,
@@ -34,9 +38,14 @@ class Lesson {
     this.videoProvider = 'youtube',
     this.allowDownload = false,
     this.isFreePreview = false,
+    this.isYoutubePublic = false,
   });
 
   bool get isDrm => videoProvider == 'vdocipher';
+
+  /// Watchable without enrolling. A DRM lesson is never open because of an
+  /// old YouTube link.
+  bool get isOpenToAll => isFreePreview || (isYoutubePublic && !isDrm);
 
   /// Has something to play (otherwise the app shows "coming soon").
   bool get hasVideo => isDrm || videoId.isNotEmpty;
@@ -71,6 +80,7 @@ class Lesson {
           (json['video_provider'] ?? 'youtube').toString().toLowerCase(),
       allowDownload: json['allow_download'] == true,
       isFreePreview: json['is_free_preview'] == true,
+      isYoutubePublic: json['youtube_public'] == true,
     );
   }
 }

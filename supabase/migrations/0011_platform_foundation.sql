@@ -44,6 +44,7 @@ insert into public.app_config (key, value) values
   ('feature_live', 'false'::jsonb),
   ('feature_payments', 'false'::jsonb),
   ('feature_downloads', 'false'::jsonb),
+  ('feature_password_reset', 'false'::jsonb),
   -- Manual payment: numbers students send money to.
   ('payment_methods', '[
      {"id":"bkash","name":"bKash","number":"","type":"Personal"},

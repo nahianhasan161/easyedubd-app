@@ -13,11 +13,15 @@ class AdminLessonManagementScreen extends ConsumerStatefulWidget {
     required this.chapterId,
     required this.chapterTitle,
     required this.courseId,
+    this.openLessonId,
   });
 
   final int chapterId;
   final String chapterTitle;
   final int courseId;
+
+  /// Opens this lesson's edit form at once.
+  final int? openLessonId;
 
   @override
   ConsumerState<AdminLessonManagementScreen> createState() =>
@@ -36,6 +40,26 @@ class _AdminLessonManagementScreenState
             ? null
             : _searchController.text.trim(),
       );
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.openLessonId;
+    if (id != null && ref.read(isAdminProvider)) _openLesson(id);
+  }
+
+  Future<void> _openLesson(int id) async {
+    try {
+      final lesson =
+          await ref.read(adminCourseManagementRepositoryProvider).getLesson(id);
+      if (lesson != null && mounted) await _showLessonDialog(lesson);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Couldn\'t open the lesson. Pick it from the list.'),
+      ));
+    }
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(adminLessonsProvider(_query));
@@ -210,14 +234,17 @@ class _AdminLessonManagementScreenState
                     'isComplete': isCompleted,
                     'isLock': isLocked,
                   };
-                  // New columns (migration 0011) are only sent when used,
-                  // so saving plain YouTube lessons works before it's applied.
-                  final usesNewColumns = isDrm || allowDownload || freePreview ||
+                  // New columns are only sent when used, so saving plain
+                  // YouTube lessons works before 0011 is applied. The free
+                  // flag comes from 0012, which is live without 0011.
+                  if (isDrm ||
+                      allowDownload ||
                       (lesson != null &&
-                          (lesson.isDrm || lesson.allowDownload || lesson.isFreePreview));
-                  if (usesNewColumns) {
+                          (lesson.isDrm || lesson.allowDownload))) {
                     payload['video_provider'] = provider;
                     payload['allow_download'] = isDrm && allowDownload;
+                  }
+                  if (freePreview || (lesson?.isFreePreview ?? false)) {
                     payload['is_free_preview'] = freePreview;
                   }
 

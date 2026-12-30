@@ -22,9 +22,11 @@ class ContinueItem {
     required this.fraction,
     required this.remaining,
     required this.isUpNext,
+    required this.hasFullAccess,
   });
 
   final Course course;
+  final bool hasFullAccess;
   final int chapterIndex;
   final Lesson lesson;
   final Duration startAt;
@@ -62,7 +64,10 @@ List<ContinueItem> resolveContinueItems({
     final course = coursesById[entry.courseId];
     if (course == null) continue;
     seenCourses.add(entry.courseId);
-    if (!course.is_free && !enrolledCourseIds.contains(course.id)) continue;
+    // Without an enrollment only lessons that are open to all continue.
+    final hasFullAccess =
+        course.is_free || enrolledCourseIds.contains(course.id);
+    bool canOpen(Lesson l) => hasFullAccess || l.isOpenToAll;
 
     // Flatten the course into (chapterIndex, lesson) in display order.
     final flat = <(int, Lesson)>[
@@ -71,11 +76,13 @@ List<ContinueItem> resolveContinueItems({
     ];
     final index = flat.indexWhere((p) => p.$2.id == entry.lessonId);
     if (index < 0) continue; // lesson was removed
+    if (!canOpen(flat[index].$2)) continue;
 
     if (!entry.isFinished) {
       final (chapterIndex, lesson) = flat[index];
       items.add(ContinueItem(
         course: course,
+        hasFullAccess: hasFullAccess,
         chapterIndex: chapterIndex,
         lesson: lesson,
         startAt: entry.resumeAt,
@@ -88,10 +95,11 @@ List<ContinueItem> resolveContinueItems({
 
     for (var i = index + 1; i < flat.length; i++) {
       final (chapterIndex, lesson) = flat[i];
-      if (!lesson.hasVideo) continue;
+      if (!lesson.hasVideo || !canOpen(lesson)) continue;
       final saved = byLesson[lesson.id];
       items.add(ContinueItem(
         course: course,
+        hasFullAccess: hasFullAccess,
         chapterIndex: chapterIndex,
         lesson: lesson,
         startAt: saved?.resumeAt ?? Duration.zero,
@@ -156,6 +164,7 @@ void openContinueItem(BuildContext context, ContinueItem item) {
     course: item.course,
     chapterIndex: item.chapterIndex,
     lesson: item.lesson,
+    hasFullAccess: item.hasFullAccess,
     startAt: item.startAt,
   );
   context.push('/lesson/${item.lesson.videoId}', extra: args);

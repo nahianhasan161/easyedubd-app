@@ -10,6 +10,7 @@ import 'package:easyedubd_app/features/presentation/screens/courses/providers/co
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/course_list/repository/enrollment_repository.dart';
 import 'package:easyedubd_app/features/presentation/screens/device_status/device_pending_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/login/forgot_password_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/login/login_screen.dart';
 import 'package:easyedubd_app/features/presentation/screens/login/password_reset_repository.dart';
 import 'package:easyedubd_app/features/presentation/screens/profile/profile_provider.dart';
 import 'package:flutter/material.dart';
@@ -162,6 +163,31 @@ void main() {
 
     await refreshFromServer(ref);
     expect(ref.read(enrolledCourseIdsProvider).value, {1, 2});
+  });
+
+  group('forgot password link', () {
+    Future<void> openLogin(WidgetTester tester, AppConfig config) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWith((_) async => config),
+          isOfflineProvider.overrideWithValue(false),
+        ],
+        child: const MaterialApp(home: LoginScreen()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Password'), findsWidgets);
+    }
+
+    testWidgets('is hidden until the server turns it on', (tester) async {
+      await openLogin(tester, AppConfig.defaults);
+      expect(find.text('Forgot password?'), findsNothing);
+    });
+
+    testWidgets('shows once it is on', (tester) async {
+      await openLogin(
+          tester, AppConfig.fromMap({'feature_password_reset': true}));
+      expect(find.text('Forgot password?'), findsOneWidget);
+    });
   });
 
   group('forgot password', () {

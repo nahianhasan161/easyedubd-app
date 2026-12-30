@@ -10,6 +10,7 @@ import 'package:easyedubd_app/features/presentation/screens/courses/models/cours
 import 'package:easyedubd_app/shared/widgets/App_cached_image.dart';
 import 'package:easyedubd_app/features/presentation/screens/courses/screens/pages/drm_lesson_player.dart';
 import 'package:easyedubd_app/features/presentation/screens/payments/checkout_screen.dart';
+import 'package:easyedubd_app/features/presentation/screens/courses/widgets/free_lessons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,24 +20,6 @@ class CourseDetailsScreen extends ConsumerWidget {
   final int courseId;
 
   const CourseDetailsScreen({super.key, required this.courseId});
-
-  void _showLockedDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text("Locked Lesson"),
-        content: const Text(
-          "This lesson is locked. Please enroll in the course or bundle to access it.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("OK"),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -102,6 +85,14 @@ class CourseDetailsScreen extends ConsumerWidget {
 
         final hasCourseEnrollment = enrolledCourseIds.contains(course.id);
 
+        // Only once we know: a buyer must not see "not bought" for a moment.
+        final notBought = !course.is_free &&
+            enrolledCourseIdsAsync.hasValue &&
+            !hasCourseEnrollment;
+        final freeCount = notBought
+            ? course.chapters.fold<int>(0, (n, c) => n + freeLessonCount(c))
+            : 0;
+
         return Scaffold(
           appBar: AppBar(
             title: Text(course.title),
@@ -143,6 +134,10 @@ class CourseDetailsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 16),
                         _CourseProgressBar(course: course),
+                        if (freeCount > 0) ...[
+                          const SizedBox(height: 16),
+                          FreeLessonsNotice.course(freeCount),
+                        ],
                         if (!hasCourseEnrollment && !course.is_free)
                           _AvailableInBundles(courseId: course.id),
                       ],
@@ -157,6 +152,9 @@ class CourseDetailsScreen extends ConsumerWidget {
                       0,
                       (sum, lesson) => sum + lesson.duration.inMinutes,
                     );
+
+                    final freeInChapter =
+                        notBought ? freeLessonCount(chapter) : 0;
 
                     return Padding(
                       padding: const EdgeInsets.symmetric(
@@ -201,18 +199,19 @@ class CourseDetailsScreen extends ConsumerWidget {
                               ),
                             ),
                             subtitle: Text(
-                              "${chapter.lessons.length} Lessons • $totalMinutes mins",
+                              "${chapter.lessons.length} Lessons • $totalMinutes mins"
+                              "${freeInChapter > 0 ? ' • $freeInChapter free' : ''}",
                             ),
                             children: chapter.lessons.map((lesson) {
-                              final canWatch = lesson.isFreePreview ||
+                              final canWatch = lesson.isOpenToAll ||
                                   accessService.canWatchLesson(
                                     isFree: course.is_free,
                                     hasCourseEnrollment: hasCourseEnrollment,
                                     hasBundleEnrollment: false,
                                   );
-                              final showPreviewTag = lesson.isFreePreview &&
-                                  !course.is_free &&
-                                  !hasCourseEnrollment;
+                              final showFreeTag = notBought &&
+                                  lesson.isOpenToAll &&
+                                  lesson.hasVideo;
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
@@ -236,16 +235,9 @@ class CourseDetailsScreen extends ConsumerWidget {
                                             "${lesson.duration.inMinutes} min",
                                           ),
                                         ],
-                                        if (showPreviewTag) ...[
+                                        if (showFreeTag) ...[
                                           const SizedBox(width: 8),
-                                          Text(
-                                            'Free preview',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.green.shade700,
-                                            ),
-                                          ),
+                                          const FreeTag(),
                                         ],
                                         if (lesson.canDownload) ...[
                                           const SizedBox(width: 8),
@@ -305,7 +297,7 @@ class CourseDetailsScreen extends ConsumerWidget {
                                     ),
                                     onTap: () {
                                       if (!canWatch) {
-                                        _showLockedDialog(context);
+                                        showLockedLessonDialog(context);
                                         return;
                                       }
 
@@ -313,6 +305,8 @@ class CourseDetailsScreen extends ConsumerWidget {
                                         course: course,
                                         chapterIndex: index,
                                         lesson: lesson,
+                                        hasFullAccess: course.is_free ||
+                                            hasCourseEnrollment,
                                       );
 
                                       if (lesson.isDrm) {

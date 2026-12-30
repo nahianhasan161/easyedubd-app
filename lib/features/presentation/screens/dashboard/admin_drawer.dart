@@ -182,6 +182,15 @@ class AdminDrawer extends ConsumerWidget {
                 router.push('/admin/promotions');
               },
             ),
+            ListTile(
+              leading: const Icon(Icons.lock_open_outlined),
+              title: const Text('Free YouTube Lessons'),
+              onTap: () {
+                final router = GoRouter.of(context);
+                context.pop();
+                router.push('/admin/public-lessons');
+              },
+            ),
             if (config.platformReady)
             ListTile(
               leading: const Icon(Icons.payments_outlined),

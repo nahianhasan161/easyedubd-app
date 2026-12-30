@@ -195,6 +195,12 @@ class AdminCourseManagementRepository {
     );
   }
 
+  Future<Lesson?> getLesson(int id) async {
+    final row =
+        await _supabase.from('lesson').select().eq('id', id).maybeSingle();
+    return row == null ? null : Lesson.fromJson(row);
+  }
+
   /// Inserts a lesson and returns its id (as text, like `Lesson.id`).
   Future<String> createLesson(Map<String, dynamic> data) async {
     final row = await _supabase.from('lesson').insert(data).select('id').single();
