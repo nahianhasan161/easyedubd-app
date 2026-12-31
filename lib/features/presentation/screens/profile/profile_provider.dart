@@ -58,11 +58,12 @@ final profileCompleteProvider = Provider<bool>((ref) {
 });
 
 class ProfileController extends AsyncNotifier<Profile?> {
-  late final ProfileRepository _repository;
+  // A getter, not `late final`: build() runs again after an invalidation,
+  // and assigning a `late final` twice throws.
+  ProfileRepository get _repository => ref.read(profileRepositoryProvider);
 
   @override
   Future<Profile?> build() async {
-    _repository = ref.read(profileRepositoryProvider);
     final id = ref.watch(currentUserIdProvider);
     if (id == null) return null;
     return _repository.getProfile(id);

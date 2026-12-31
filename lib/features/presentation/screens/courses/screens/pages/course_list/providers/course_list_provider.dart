@@ -77,7 +77,9 @@ class CourseListNotifier extends Notifier<CourseListState> {
 
   final bool enrolledOnly;
 
-  late final CourseRepository _repository;
+  // A getter, not `late final`: build() runs again after an invalidation,
+  // and assigning a `late final` twice throws.
+  CourseRepository get _repository => ref.read(courseRepositoryProvider);
   Timer? _searchDebounce;
 
   /// Bumped every time a new initial load starts (or the filter changes
@@ -89,7 +91,6 @@ class CourseListNotifier extends Notifier<CourseListState> {
 
   @override
   CourseListState build() {
-    _repository = ref.read(courseRepositoryProvider);
     ref.onDispose(() {
       _searchDebounce?.cancel();
     });

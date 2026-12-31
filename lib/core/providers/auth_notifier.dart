@@ -16,7 +16,9 @@ final authControllerProvider = AsyncNotifierProvider<AuthController, Session?>(
 );
 
 class AuthController extends AsyncNotifier<Session?> {
-  late final SupabaseClient supabase;
+  // A getter, not `late final`: build() runs again after an invalidation,
+  // and assigning a `late final` twice throws.
+  SupabaseClient get supabase => ref.read(supabaseProvider);
 
   /// google_sign_in has no Windows (or Linux) implementation.
   static bool get googleSignInSupported =>
@@ -24,7 +26,6 @@ class AuthController extends AsyncNotifier<Session?> {
 
   @override
   Future<Session?> build() async {
-    supabase = ref.read(supabaseProvider);
     return supabase.auth.currentSession;
   }
 
