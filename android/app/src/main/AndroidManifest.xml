@@ -1,11 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="com.easyeducationbd.app">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <!-- VdoCipher offline downloads (foreground service, targetSdk 34+) -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Offline downloads (feature_downloads, still off) also need
+         FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC and
+         POST_NOTIFICATIONS. Google Play rejects the upload until the
+         foreground service is declared in Play Console (App content), so
+         add them back together with that declaration, before turning
+         downloads on. The VdoCipher library adds the first one by itself,
+         so it is taken out here (delete this line then). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove"/>
     <application
         android:label="Easy Education BD"
         android:name="${applicationName}"
