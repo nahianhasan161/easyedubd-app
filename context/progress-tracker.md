@@ -85,7 +85,7 @@ startup or resume. Known bugs are still open (the user deferred fixing them, 202
     Students who haven't bought a course see what is free (`widgets/free_lessons.dart`). Admin list rows open the videos or the lesson form.
   - `0014` (students read and edit only their own profile and enrollments; only admins change `role`) applied on live 2026-12-31, all 11 checks passed.
   - Play refused the first production upload (2026-12-30): undeclared foreground service permission. The three download permissions are out of `AndroidManifest.xml`; put them back and declare them in Play Console **before** switching on `feature_downloads`.
-  - Failed sign-in left the buttons on "Signing in..." until a restart (2026-12-31): the Riverpod observer invalidated the provider and `late final` fields in `build()` threw forever. Use getters in notifiers, never `late final` set in `build()`. Build 29978316 (in Play review) still has it.
+  - Failed sign-in left the buttons on "Signing in..." until a restart (2026-12-31): the Riverpod observer invalidated the provider and `late final` fields in `build()` threw forever. Use getters in notifiers, never `late final` set in `build()`. Build 29978316 (published on Play 2026-12-31) still has it; the fix needs a new release.
   - R8 (Play wants it by Feb 2027) is on branch `r8-optimize`: 80% of classes renamed, main screens and playback checked on the emulator; Google sign-in still needs a real account.
   - "Forgot password?" is hidden until `feature_password_reset` is on in `app_config` (user's decision, 2026-12-31).
   - `0012` column names checked against the live schema in the backup.
